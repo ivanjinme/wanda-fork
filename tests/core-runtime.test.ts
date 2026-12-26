@@ -12,6 +12,7 @@ import { knowledgeSearch } from "../src/bridge/knowledge/search.js";
 import { knowledgeOverview } from "../src/bridge/knowledge/overview.js";
 import { readSkillUsage, recordSkillUsage } from "../src/bridge/skills/usage.js";
 import { temp } from "./fixture-helpers.js";
+import { ok, piReviewProfileFixture } from "./review-helpers.js";
 import type { AgentBackend, UploadDirName } from "../src/core-runtime.js";
 import { AGY_CAPABILITIES, type SessionUpdate } from "../src/backend/types.js";
 
@@ -121,6 +122,17 @@ test("internal core assembly is neutral, cold and independent of Telegram servic
   }
 });
 
+test("assembled Pi reviews use the bot profile without forwarding unrelated secrets", async t => {
+  const f = piReviewProfileFixture(t);
+  f.archive([f.row("profile")]);
+  const env = { ...f.env, HOME: f.home, TELEGRAM_BOT_TOKEN: "fixture", OTHER_API_KEY: "fixture" };
+  const runtime = createCore(core.loadCoreRuntimeConfig(env, f.home), { kind: "unresolved" }, env);
+  try {
+    assert.equal(ok(await runtime.review.run()).consumed, 1);
+    assert.deepEqual(f.trace(), { dir: f.profile, leaked: [] });
+  } finally { await runtime.dispose(); }
+});
+
 test("frontend event views accept live events but cannot mutate their collections", () => {
   const inspect = (event: BridgeEventView) => {
     if (event.kind === "turn-update") {
@@ -147,7 +159,7 @@ test("frontend event views accept live events but cannot mutate their collection
 test("headless session, brain and review options retain workspace settings without wider runtime fields", async t => {
   const root = temp(t);
   const workspace = { defaultCwd: resolve(root, "work"), stateFile: resolve(root, "state/state.json"), wandaHome: root,
-    knowledgeRoot: resolve(root, "notes"), knowledgeInbox: "inbox", knowledgeSkills: ["research"],
+    knowledgeRoot: resolve(root, "notes"), knowledgeInbox: "inbox", knowledgeSkills: ["research"], rgBinary: resolve(root, "bin/rg"),
     sharedContextEnabled: true, rosterEnabled: true };
   const brain = { ...workspace, allowedCwdRoots: [root], historyArchiveEnabled: false, mcpEnabled: false };
   const wide = { ...brain, token: "fixture", allowedIds: new Set([1]), geminiFallbackApiKey: "fixture", agyBinary: "offline",
@@ -507,9 +519,11 @@ test("core-runtime exports expected headless runtime surface", () => {
     "acquireInstanceLock", "instanceLockPath", "InstanceLockError",
     "log", "registerSecret", "redact", "redactSecrets", "readWandaVersion",
     "APPROVAL_MODES", "isApprovalMode", "DEFAULT_BACKEND", "AGENT_BACKENDS", "backendCli", "createSessionClient",
+    "CRON_LIST_TOOL", "CRON_UPSERT_TOOL", "CRON_DELETE_TOOL", "runCronTool",
     "StateStore", "SessionManager", "MEMORY_FLUSH_PROMPT", "turnText", "rawTurnText", "encodeChatKey", "parseChatKey",
     "seedSkillManager", "loadLongTermMemory", "MAX_MEMORY_BYTES", "queryHistory", "knowledgeCapture",
     "extractOutboundFiles", "prepareOutboundFile", "OutboundFileError",
+    "parseAgentOutput", "extractReactionDirectives", "normalizeReactionEmoji", "DEFAULT_REACTION_EMOJIS", "resolveTurnReaction", "turnReactionContext", "turnToolCount",
     "extractSkillProposalDirectives", "saveUpload", "UPLOAD_FAILED", "DEFAULT_UPLOAD_DIR_NAME",
     "CORE_UPLOAD_DIR_NAME", "ALLOWED_UPLOAD_DIR_NAMES",
     "UiError", "UiErrorCode", "t", "resolveLocale", "documentPrompt", "formatUiError",

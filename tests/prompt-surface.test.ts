@@ -20,7 +20,7 @@ test("builtin byte budgets include bounded path growth, even for long and CJK pa
   const root = mkdtempSync(resolve(tmpdir(), "wanda-prompt-surface-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const channels = [
-    { channel: "telegram", budget: MAX_TELEGRAM_BUILTIN_BYTES, paths: 4 },
+    { channel: "telegram", cronTools: "full" as const, budget: MAX_TELEGRAM_BUILTIN_BYTES, paths: 3 },
     { channel: "acp", budget: MAX_ACP_BUILTIN_BYTES, paths: 3 },
     { channel: "acp", indexLocalSkills: true, budget: MAX_ACP_BUILTIN_BYTES, paths: 3 },
     { channel: "custom_bridge", budget: MAX_BRIDGE_BUILTIN_BYTES, paths: 3 },
@@ -35,7 +35,7 @@ test("builtin byte budgets include bounded path growth, even for long and CJK pa
     const options = { defaultCwd, allowedRoots: [root], stateFile: resolve(root, "state/state.json") };
     for (const { budget, paths, ...variant } of channels) {
       const { text } = buildSessionInstructions({ ...options, ...variant });
-      // Charge the actual UTF-8 path delta only for memory, history, skills and (Telegram) schedules.
+      // Charge the actual UTF-8 path delta only for memory, history and skills.
       const limit = budget + paths * (Buffer.byteLength(defaultCwd) - Buffer.byteLength("/wanda/workspace"));
       const bytes = Buffer.byteLength(text);
       assert.ok(bytes <= limit, `${JSON.stringify(variant)} at ${defaultCwd}: ${bytes}B > ${limit}B`);
@@ -107,6 +107,7 @@ test("built-in skill-manager template stays concise and includes in-place correc
   const fm = parseSkillFrontmatter(BUILTIN_SKILL_MANAGER_MD);
   assert.equal(fm.valid, true);
   assert.equal(fm.name, SKILL_MANAGER_NAME);
+  assert.ok(!BUILTIN_SKILL_MANAGER_MD.includes("~/Workspace/.agents/skills/"));
   for (const phrase of [
     "skill used in the current task needed fixes or uncovered new pitfalls",
     "Proactive check-in:",
@@ -115,7 +116,8 @@ test("built-in skill-manager template stays concise and includes in-place correc
     "Route recurring task-procedure corrections",
     "edit the original sentence in place",
     "Nothing worth saving is a normal, valid outcome",
-    "# Skill Manager v7",
+    "# Skill Manager v8",
+    "<KNOWLEDGE_ROOT>/.agents/skills/",
     "Summarize the proposal conversationally in plain language",
     "Optional files: at most 8",
     "scripts/ default 0600",

@@ -51,6 +51,13 @@ import {
 - 会话与后端编排：`createSessionClient`、`StateStore`、`SessionManager`、`singleCardOptions`、`turnText` / `rawTurnText`、`encodeChatKey` / `parseChatKey`。
 - 大脑资产与文件安全：`loadLongTermMemory`、`inspectMemoryHealth`、`listMemoryBackups`、`inspectMemoryBackup`、`queryHistory`、`ReviewService` / `autoReview`、`seedSkillManager`、`knowledgeCapture`、`saveUpload`、`prepareOutboundFile`、`extractOutboundFiles`。
 
+可选的 Cron 接入：
+
+- `SessionManagerOptions.cronTools` 默认是 `"none"`。启用 Brain MCP 后，宿主可显式传入 `cronTools: "readonly"` 挂载 `cron_list`，或用 `"full"` 增加 `cron_upsert`、`cron_delete`。须提供非空的投递白名单 `allowedIds: Set<number>`。创建任务时可用可信的 `cronDestination: { chatId, threadId? }` 指定默认目标，不从模型输出推断，也不传渠道凭据。`channelInstructions.includeCron` 只控制提示词，不授予权限。
+- 共用类型为 `CronTools`、`CronToolName`、`CronToolOptions` 和 `CronDestination`。`agentBackend` 应与实际执行后端一致，以便正确推导默认模式。`cronEnabled` 表示是否开启自动调度，不授予写权限。
+- `wanda/core` 导出 `CRON_LIST_TOOL`、`CRON_UPSERT_TOOL`、`CRON_DELETE_TOOL` 和 `runCronTool(options, name, args)`，对应类型为 `CronHostOptions`、`CronListInput`、`CronUpsertInput`、`CronDeleteInput`、`CronToolResult`。直接调用时使用 `allowedRoots`（会话选项名为 `allowedCwdRoots`）。该函数操作本地文件，不查询实时调度器。每次写入都要将 `cron_list` 返回的文件版本作为 `expectedVersion` 传入；遇到 `file_changed` 须重读并重新核对。
+- 直接调用函数时，由宿主负责授权和确认。使用 `SessionManager` 时，渠道应展示审批事件中的实际任务定义，在 `default` 下仅接受单次决定。无人值守会话最多只能读取调度。Telegram 已显式挂载，Paseo 插件、`acp-proxy` 和独立的 `wanda mcp` 默认不挂载。挂载工具不会启动定时器或投递消息。
+
 第三方渠道项目自行负责的部分：
 
 - 平台侧传输层（消息收发、排版适配、媒体上传下载）。
@@ -58,6 +65,8 @@ import {
 - 审批与提问交互承载，以及该通道自身的定时调度或投递重试逻辑。
 
 渠道在流式输出或回合中断时使用 `turnText(turn, true)`，正常完成后使用 `turnText(turn)`。不要直接转发后端原始数据或序列化整个事件。最终发送前，对拼好的消息（包括渠道追加的文本）再调用一次 `redactSecrets` 兜底，然后再分块、编码和发送。
+
+用 `parseAgentOutput(text)` 剥离代码围栏外独占一行的提案、文件和反应指令。收到 `turn-end` 时调用 `resolveTurnReaction(parsed, turnReactionContext(turn, origin, outcome))`，不要手动拼装判断字段。只有正常完成且没有工具调用、文件请求、提案、权限拒绝、取消或追加输入尝试的交互回合才能带反应。正文取 `text`，纯文本渠道可展示 `displayText`。纯反应的 `text` 为空，权限被拒后不能把反应当作替代答复。
 
 关于提交 PR：各平台的专属渠道代码建议保持在独立仓库中维护；如果你在扩展 Discord、飞书、微信等新通道时，发现 `wanda/core`（[`src/core-runtime.ts`](../src/core-runtime.ts)）存在通用接口缺口或需要修改 Wanda 源代码，欢迎直接提交聚焦通用能力的 Issue 或 PR 参与评审。
 
@@ -100,7 +109,7 @@ wanda -p coding acp-proxy --exec codex-acp
 wanda acp-proxy --env-file /absolute/path/to/brain.env --exec /path/to/adapter --stdio
 
 # 直接通过 Node 运行时，把 -- 放在脚本前，避免 Node 24 提前扫描适配器参数里的 --env-file
-node -- /Users/YOUR_USER/.wanda/app/dist/acp-proxy.js --env-file /absolute/path/to/brain.env --exec /path/to/adapter
+node -- /path/to/.wanda/app/dist/acp-proxy.js --env-file /absolute/path/to/brain.env --exec /path/to/adapter
 ```
 
 通过 `wanda acp-proxy` 接入时的边界说明：

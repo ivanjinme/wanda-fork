@@ -1,12 +1,12 @@
-import { isGuardedApproval, type AgentBackend, type ProviderControl } from "../../backend/types.js";
+import { isGuardedApproval, type AgentBackend, type CronToolOptions, type ProviderControl } from "../../backend/types.js";
 import { brainMcpOptions } from "../../backend/brain-mcp.js";
 import type { CoreRuntimeConfig, ProviderSettings } from "../../config.js";
 import { resolveLocale, UiError, UiErrorCode, type Locale } from "../../i18n.js";
 import { log } from "../../logger.js";
-import { normalizeCapabilityPolicy } from "../../policy/capability-policy.js";
+import { capabilityDenial, normalizeCapabilityPolicy } from "../../policy/capability-policy.js";
 import { migrateApprovalMode } from "../../policy/permission-policy.js";
 import { validateBookmarkCwd, validateCwd } from "../../workspace-paths.js";
-import { parentChatKey } from "../chat-key.js";
+import { parentChatKey, parseChatKey } from "../chat-key.js";
 import type { MemoryOptions } from "../memory/memory.js";
 import { inheritPreferences, providerPreferences, savedModelProvider, sessionBackend, type ChatState, type FrontendProvider, type StateStore } from "../state-store.js";
 import type { UploadDirName } from "../uploads.js";
@@ -18,8 +18,8 @@ import { eventTurn, TurnTracker, type ActiveTurn, type TurnOutcome } from "./tur
 import type { BridgeEvent, Runtime } from "./types.js";
 import type { Watch } from "./watch.js";
 
-export type SessionManagerOptions = ProviderSettings & Pick<CoreRuntimeConfig,
-  "knowledgeRoot" | "knowledgeSkills" | "knowledgeInbox" | "defaultCwd" | "allowedCwdRoots" | "stateFile" | "cancelTimeoutMs" | "quietNoticeMs">
+export type SessionManagerOptions = ProviderSettings & CronToolOptions & Pick<CoreRuntimeConfig,
+  "knowledgeRoot" | "knowledgeSkills" | "knowledgeInbox" | "rgBinary" | "defaultCwd" | "allowedCwdRoots" | "stateFile" | "cancelTimeoutMs" | "quietNoticeMs">
   & Partial<Pick<CoreRuntimeConfig,
     "wandaHome" | "sharedContextEnabled" | "rosterEnabled" | "locale" | "replyFooterEnabled" | "historyArchiveEnabled" |
     "capabilityPolicy" | "contextWarnPercent" | "mcpEnabled" |
@@ -27,6 +27,22 @@ export type SessionManagerOptions = ProviderSettings & Pick<CoreRuntimeConfig,
     "sessionIdleTimeoutMs" | "sessionAutoResetIdleMs" | "sessionRolloverHandoff">>
   & { asyncOutput?: AsyncOutputOptions; sessionInstructions?: boolean; idleTickMs?: number; now?: () => number;
     channel?: string; channelInstructions?: ChannelInstructions; uploadDirName?: UploadDirName };
+
+export function mountedCron(config: SessionManagerOptions, unattended = false) {
+  const { cronTools, capabilityPolicy, agentBackend } = config;
+  if (!config.allowedIds?.size || config.mcpEnabled === false || !cronTools || cronTools === "none") return "none";
+  const prefix = agentBackend === "pi" ? "mcp__wanda_brain__" : "mcp__wanda-brain__";
+  const denied = (name: string) => capabilityDenial(capabilityPolicy, { mcpServer: "wanda-brain", name: prefix + name });
+  if (denied("cron_list")) return "none";
+  return unattended || denied("cron_upsert") || denied("cron_delete") ? "readonly" : cronTools;
+}
+
+export function cronDestination(config: SessionManagerOptions, chatKey: string) {
+  if (config.cronTools !== "full") return;
+  if (config.channel !== "telegram") return config.cronDestination;
+  const { chatId, threadId } = parseChatKey(chatKey);
+  if (config.allowedIds?.has(Number(chatId))) return { chatId: Number(chatId), threadId };
+}
 
 export function sessionManagerOptions(config: SessionManagerOptions): SessionManagerOptions {
   const { cancelTimeoutMs, quietNoticeMs, locale, replyFooterEnabled, contextWarnPercent, toolLoopGuardEnabled,
@@ -134,6 +150,7 @@ export class SessionRuntimes {
       ...(this.env.config.knowledgeRoot ? { knowledgeRoot: this.env.config.knowledgeRoot } : {}),
       ...(this.env.config.knowledgeSkills !== undefined ? { knowledgeSkills: [...this.env.config.knowledgeSkills] } : {}),
       ...(this.env.config.knowledgeInbox ? { knowledgeInbox: this.env.config.knowledgeInbox } : {}),
+      ...(this.env.config.rgBinary ? { rgBinary: this.env.config.rgBinary } : {}),
       ...(this.env.config.wandaHome ? { wandaHome: this.env.config.wandaHome } : {}),
       ...(this.env.config.sharedContextEnabled !== undefined ? { sharedContextEnabled: this.env.config.sharedContextEnabled } : {}),
       ...(this.env.config.rosterEnabled !== undefined ? { rosterEnabled: this.env.config.rosterEnabled } : {}),

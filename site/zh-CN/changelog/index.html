@@ -49,7 +49,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css?v=20261218">
-  <script src="/app.js?v=20261212" defer></script>
+  <script src="/app.js?v=20261225" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -127,15 +127,74 @@
       <div class="container">
         <div class="cl-list">
 
+          <article class="cl-entry" id="v3.3.0">
+            <div class="cl-meta">
+              <div class="cl-ver-row">
+                <a class="cl-ver" href="#v3.3.0"><span class="cl-hash">#</span>v3.3.0</a>
+                <span class="cl-badge cl-badge-latest">最新</span>
+              </div>
+              <time class="cl-date" datetime="2026-12-23">2026 年 12 月 23 日</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.3.0" target="_blank" rel="noopener">GitHub Releases ↗</a>
+            </div>
+            <div class="cl-body">
+              <h2>在对话里管理定时任务</h2>
+              <p class="cl-summary">在 Telegram 里告诉 Wanda 你想怎么安排，也可以直接编辑本机文件。</p>
+              <ul class="cl-highlights">
+                <li><span class="cl-item-title">只需确认一次：</span>默认模式下，创建、修改或删除任务前，核对卡片并确认即可，无需再次审批。无人值守的 Agent 不能修改定时任务。</li>
+                <li><span class="cl-item-title">升级前请检查：</span><code>schedules.json</code> 中已启用的任务即使过去从未获批，也会按计划执行。要继续暂停，请先设为 <code>enabled: false</code>。</li>
+                <li><span class="cl-item-title">操作结果更清楚：</span>用 <code>/cron</code> 查看下次运行时间、启停、试跑或取消任务。操作后卡片会刷新或另发回执。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="cl-entry" id="v3.2.0">
+            <div class="cl-meta">
+              <div class="cl-ver-row">
+                <a class="cl-ver" href="#v3.2.0"><span class="cl-hash">#</span>v3.2.0 – v3.2.1</a>
+              </div>
+              <time class="cl-date" datetime="2026-12-22">2026 年 12 月 22 日</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.2.1" target="_blank" rel="noopener">GitHub Releases ↗</a>
+            </div>
+            <div class="cl-body">
+              <h2>AGY ACP 加固与注入上下文安全中和</h2>
+              <p class="cl-summary">跟进新版 Antigravity CLI 协议变化，全面加固配额解析、Swarm 协作保护、中途插话归档与注入上下文安全性。</p>
+              <ul class="cl-highlights">
+                <li><span class="cl-item-title">配额与 Swarm 支持：</span><code>/usage</code> 和 Gemini 周配额检查兼容没有周期字段的模型。Swarm 任务运行期间不再误触发停滞恢复。</li>
+                <li><span class="cl-item-title">AGY 上下文与归档：</span>Wanda 中和注入上下文中的斜杠命令，保留用户原始提示词。<code>acp-proxy</code> 在并发插话或恢复会话时将记录归入正确的请求。</li>
+                <li><span class="cl-item-title">知识库检索与收集（v3.2.1）：</span>可通过 <code>RG_BINARY</code> 指定非标准位置的 ripgrep。未配置收件箱时，先查找 <code>Inbox</code>，再查找 <code>Notes/Inbox</code>。</li>
+                <li><span class="cl-item-title">日志大小与隐私保护（v3.2.1）：</span>在 macOS 上，<code>wanda logs</code> 最多读取日志末尾 512 KiB，超过 20 MiB 时 <code>wanda doctor</code> 会提醒清理。检索会跳过更多敏感文件，脱敏规则覆盖更多凭证格式。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="cl-entry" id="v3.1.0">
+            <div class="cl-meta">
+              <div class="cl-ver-row">
+                <a class="cl-ver" href="#v3.1.0"><span class="cl-hash">#</span>v3.1.0 – v3.1.1</a>
+              </div>
+              <time class="cl-date" datetime="2026-12-21">2026 年 12 月 21 日</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.1.1" target="_blank" rel="noopener">GitHub Releases ↗</a>
+            </div>
+            <div class="cl-body">
+              <h2>轻量消息反应与贴纸理解</h2>
+              <p class="cl-summary">轻松附和与日常接梗时，Wanda 现在可以直接在 Telegram 原消息上贴一个表情回应，不必每次都回一段话。</p>
+              <ul class="cl-highlights">
+                <li><span class="cl-item-title">Telegram 原生消息反应：</span>在正常完成的单条轻交流回合中，Wanda 可以用精选安全表情直接贴在你的消息上并清理占位提示，避免客套废话；原生反应失败时平滑降级为单表情文本。</li>
+                <li><span class="cl-item-title">入站贴纸感知：</span>Telegram 贴纸会自动提取其关联 Emoji 传给会话（不下载贴纸文件），日常发表情贴纸也能自然接住。</li>
+                <li><span class="cl-item-title">统一的 <code>wanda/core</code> 反应底座：</span>通过 <code>wanda/core</code> 正式导出 <code>parseAgentOutput</code>、<code>turnReactionContext</code> 与 <code>resolveTurnReaction</code>，纯反应以规范 Emoji 写入历史，并严格排除权限拒绝、异常中断、工具调用与中途插话回合。</li>
+                <li><span class="cl-item-title">通用余额不足 / HTTP 402 错误分类（v3.1.1）：</span>在 <code>BackendErrorKind</code> 新增 <code>payment_required</code> 分类与三语 Telegram 提示，建议检查余额或用 <code>/model</code> 切换模型，继续不保留远端正文且不自动重放。</li>
+              </ul>
+            </div>
+          </article>
+
           <article class="cl-entry" id="v3.0.0">
             <div class="cl-meta">
               <div class="cl-ver-row">
-                <a class="cl-ver" href="#v3.0.0"><span class="cl-hash">#</span>v3.0.0</a>
+                <a class="cl-ver" href="#v3.0.0"><span class="cl-hash">#</span>v3.0.0 – v3.0.2</a>
                 <span class="cl-badge">大版本</span>
-                <span class="cl-badge cl-badge-latest">最新</span>
               </div>
-              <time class="cl-date" datetime="2026-12-18">2026 年 12 月 18 日</time>
-              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.0.0" target="_blank" rel="noopener">GitHub Releases ↗</a>
+              <time class="cl-date" datetime="2026-12-19">2026 年 12 月 19 日</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.0.2" target="_blank" rel="noopener">GitHub Releases ↗</a>
             </div>
             <div class="cl-body">
               <h2>三语支持、四层记忆与写前快照</h2>
@@ -144,6 +203,8 @@
                 <li><span class="cl-item-title">全程三语：</span>从命令、审批和通知到本机诊断，均支持英文、简体中文和繁体中文。</li>
                 <li><span class="cl-item-title">四层记忆：</span>主题记忆可休眠、唤醒，也可在同一把锁下合并。通过 MCP 就能列出和查阅休眠主题，无需唤醒。</li>
                 <li><span class="cl-item-title">写前保护：</span>启用两阶段快照后，<code>wanda-fs</code> 会在写入前保存原文，写入成功后才清理旧快照。</li>
+                <li><span class="cl-item-title">明确 <code>[Knowledge Index]</code> 范围与异常日志（v3.0.1）：</span>首轮索引标题明确标注有界导航样本及扫描计数口径，并在 Telegram 与 ACP 仅针对真实读取失败、安全过滤、子目录异常或超时记录 <code>knowledge_index_skipped</code>（#12）。</li>
+                <li><span class="cl-item-title">Pi 复盘遵循 Bot 专属配置目录（v3.0.2）：</span>后台复盘、<code>/review</code> 与 <code>wanda review run</code> 现会校验并遵循 Pi Bot 配置的 <code>PI_CODING_AGENT_DIR</code>（支持 <code>~/</code> 路径展开与显式空串隔离），不再静默回退到 <code>~/.pi/agent</code>（#13）。</li>
               </ul>
             </div>
           </article>
@@ -522,11 +583,11 @@
         <div class="footer-col">
           <h4>更多项目</h4>
           <ul class="footer-links">
-            <li><a href="https://aitimeline.news/" target="_blank" rel="noopener">AI Timeline</a></li>
-            <li><a href="https://topwriters.me/" target="_blank" rel="noopener">TopWriters</a></li>
-            <li><a href="https://fankaishuo.ai/" target="_blank" rel="noopener">AI 教程</a></li>
-            <li><a href="https://projects.fankai.me/" target="_blank" rel="noopener">项目集</a></li>
-            <li><a href="https://fankai.me/" target="_blank" rel="noopener">个人主站</a></li>
+            <li><a href="https://fankaishuo.ai/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">AI 课程</a></li>
+            <li><a href="https://aitimeline.news/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">AI Timeline</a></li>
+            <li><a href="https://topwriters.me/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">TopWriters</a></li>
+            <li><a href="https://projects.fankai.me/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">项目集</a></li>
+            <li><a href="https://fankai.me/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">个人主站</a></li>
           </ul>
         </div>
         <div class="footer-col">

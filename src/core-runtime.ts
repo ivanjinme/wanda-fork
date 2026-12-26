@@ -42,6 +42,13 @@ export { APPROVAL_MODES, isApprovalMode, type ApprovalMode } from "./policy/perm
 export { backendCli } from "./backend/registry.js";
 export { createSessionClient, type CreateSessionClientOptions, type PiMcpServerConfig, type PiProfileFiles } from "./session-client.js";
 
+// Scheduled task contracts. The host owns execution, delivery and the scheduler lifecycle.
+export type { CronToolOptions, CronDestination } from "./backend/types.js";
+export type { CronTools, CronToolName } from "./policy/brain-tools.js";
+export { CRON_LIST_TOOL, CRON_UPSERT_TOOL, CRON_DELETE_TOOL } from "./brain-tool-schemas.js";
+export { runCronTool, type CronHostOptions, type CronListInput, type CronUpsertInput, type CronDeleteInput,
+  type CronToolResult } from "./bridge/cron/tools.js";
+
 // Isolated review runner and proposals.
 export { reviewPrompt, type ReviewPromptOptions } from "./backend/review.js";
 export {
@@ -89,7 +96,12 @@ export {
   prepareOutboundFile, OutboundFileError,
   type OutboundFile, type OutboundFileErrorCode,
 } from "./bridge/outbound-files.js";
-export { extractOutboundFiles, extractSkillProposalDirectives, type OutboundFileRequest } from "./bridge/agent-output.js";
+export {
+  extractOutboundFiles, extractSkillProposalDirectives, type OutboundFileRequest,
+  DEFAULT_REACTION_EMOJIS, normalizeReactionEmoji, extractReactionDirectives, parseAgentOutput, resolveTurnReaction, turnReactionContext, turnToolCount,
+  type ReactionDirectiveOptions, type ReactionDirectives, type ParseAgentOutputOptions, type ParsedAgentOutput,
+  type TurnToolStats, type TurnReactionContext, type ResolvedTurnReaction,
+} from "./bridge/agent-output.js";
 export {
   saveUpload, UPLOAD_FAILED, DEFAULT_UPLOAD_DIR_NAME, CORE_UPLOAD_DIR_NAME, ALLOWED_UPLOAD_DIR_NAMES,
   type UploadDirName,

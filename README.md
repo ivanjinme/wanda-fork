@@ -4,6 +4,12 @@
   </a>
   <h1>Wanda</h1>
   <p>
+    <a href="https://github.com/robbin/wanda/actions/workflows/ci.yml"><img src="https://github.com/robbin/wanda/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/robbin/wanda/releases/latest"><img src="https://img.shields.io/github/v/release/robbin/wanda" alt="Latest Release" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+    <img src="https://img.shields.io/badge/node-%3E%3D24-339933.svg" alt="Node.js >= 24" />
+  </p>
+  <p>
     <a href="https://wandabot.app/">wandabot.app</a> ·
     English | <a href="./README.zh-CN.md">简体中文</a>
   </p>
@@ -65,12 +71,12 @@ Read [docs/PHILOSOPHY.md](./docs/PHILOSOPHY.md) for the full design philosophy, 
 
 ## Core Capabilities
 
-- Native subscription reuse & chat UX: live progress updates, Telegram-friendly Markdown & adaptive table rendering, automatic message splitting, in-flight steering, reply/forward context, album/short-message batching, interactive tool approvals and elicitation forms, and automatic EN/ZH localization. ([Details](./docs/reference.md#replies-forwards--batching))
-- Private topics & file delivery: zero-config Telegram Threaded Mode isolation per topic, 10MB image/file uploads, and safe `[[send-file: ...]]` / `/send` delivery up to 50MB with strict path allowlists. ([Topics](./docs/reference.md#private-topics-threaded-mode) · [Files](./docs/reference.md#agent-file-delivery))
-- Layered long-term memory & SQLite FTS5 history recall: three-tier progressive disclosure across shared `shared/USER.md`, frozen `BOT.md` + 16 KiB `MEMORY.md`, and on-demand `memory/<topic>.md` notes with atomic pre-write backups; redacted monthly `history/YYYY-MM.jsonl` stays the plain-text source of truth while a private rebuildable SQLite FTS5 cache powers instant `wanda-brain` MCP recall and compact `/history` Q&A cards, paired with topic-aware anti-entropy `/review` proposals. ([Architecture](./docs/memory-architecture.md) · [Details](./docs/reference.md#long-term-memory-and-local-history))
+- Native subscription reuse & chat UX: live progress updates, Telegram-friendly Markdown & adaptive table rendering, automatic message splitting, lightweight emoji reactions & inbound sticker awareness, in-flight steering, reply/forward context, album/short-message batching, interactive tool approvals and elicitation forms, and automatic trilingual localization (English, Simplified Chinese, Traditional Chinese). ([Details](./docs/reference.md#replies-forwards--batching))
+- Private topics & file delivery: zero-config Telegram Threaded Mode isolation per topic, 10MB image/file uploads, and safe `[[send-file: ...]]` / `/send` delivery up to 50MB with strict path allowlists and opt-in `wanda-fs` pre-write snapshots. ([Topics](./docs/reference.md#private-topics-threaded-mode) · [Files](./docs/reference.md#agent-file-delivery))
+- Four-layer memory & SQLite FTS5 history recall: four-layer personal asset boundaries (`shared/USER.md`, frozen `BOT.md` + 16 KiB `MEMORY.md`, active/dormant `memory/<topic>.md` with sleep/wake/merge, and `KNOWLEDGE_ROOT`) loaded with L0–L2 three-tier progressive disclosure and atomic pre-write backups; redacted monthly `history/YYYY-MM.jsonl` stays the plain-text source of truth while a private rebuildable SQLite FTS5 cache powers instant `wanda-brain` MCP recall and compact `/history` Q&A cards, paired with topic-aware anti-entropy `/review` proposals. ([Architecture](./docs/memory-architecture.md) · [Details](./docs/reference.md#long-term-memory-and-local-history))
 - Native knowledge base & LLM Wiki tools: optionally mount `KNOWLEDGE_ROOT` for five millisecond local MCP primitives (`knowledge_overview`, `knowledge_search` via `rg`, `knowledge_links`, `knowledge_health`, `knowledge_capture`), zero-token `/note` capture, and silent weekly vault audits. ([Usage Guide](./docs/usage-guide.md) · [Details](./docs/reference.md#long-term-memory-and-local-history))
 - Self-evolving skill lifecycle: proposal-first Bot skills under `.agents/skills/`, supporting `scripts/` and `references/`, usage telemetry, read-only `/skills audit`, one-tap approvals, and multi-file snapshot rollback. ([Details](./docs/reference.md#skill-manager))
-- Cron & Heartbeat: one-tap confirmation, `preflight` filters, delivery retries and direct replies to broadcasts. Tap a job in `/cron` to inspect or control it. `/cron model` picks a bot-wide subscription model and effort on the same provider. [Details](./docs/reference.md#scheduled-tasks-and-heartbeat)
+- Cron & Heartbeat: ask Wanda to create, edit or delete a job in Telegram. In `default`, confirm the change once. Valid edits to `schedules.json` take effect directly according to `enabled`. Use `/cron` to inspect, enable, disable, run or cancel jobs. Jobs support `preflight` filters, delivery retries and replies to broadcasts. `/cron model` picks a bot-wide subscription model and effort on the same provider. [Details](./docs/reference.md#scheduled-tasks-and-heartbeat)
 - Paseo / ACP shared brain (Agent Mode): one-command `wanda paseo sync --all --install-plugin --reload` integration—`agy` bots run via `wanda acp-proxy` (automatically using named `better-paseo-antigravity` slots when installed, or generic ACP otherwise), while Claude Code, Codex and Pi Agent bots share the single bundled [`paseo-wanda-brain`](./plugins/paseo-wanda-brain/README.md) hook plugin so desktop and Telegram sessions share `BOT.md`, `MEMORY.md`, skills, and history without Telegram credentials. ([Paseo Setup Guide](./docs/paseo.md) · [Templates](./templates/paseo/paseo.config.providers.example.json))
 
 ## Quick Start
@@ -156,7 +162,7 @@ CODEX_EFFORT=
 CODEX_APPROVAL_MODE=default
 ```
 
-Blank model and effort use CLI defaults. `/mode auto` disables approval and sandboxing. Codex Cron defaults to read-only; unattended full access requires explicit `mode: "full"` or `mode: "auto"` and confirmation of the current definition.
+Blank model and effort use CLI defaults. `/mode auto` disables approval and sandboxing. Codex Cron defaults to read-only. Both `mode: "full"` and legacy `mode: "auto"` grant unattended full access, but scheduled agents cannot change schedules.
 
 ### 4. Verify and Start
 
@@ -239,7 +245,7 @@ pnpm build && pnpm start    # or `pnpm dev`
 | `/commands` | | List native commands advertised by the active session (e.g. `/swarm`, `/plan`) |
 | `/memory`, `/history`, `/review` | `[subcommand]` | Inspect `MEMORY.md`, search local archives, or review/approve memory proposals |
 | `/skills` | `[audit \| name \| draft \| use \| proposals \| history \| rollback]` | Browse, invoke, propose, approve, audit, or roll back Bot & optional `KNOWLEDGE_ROOT` skills; eligible skills also register in Telegram's `/` menu as direct `/<skill> [task]` shortcuts |
-| `/cron` | `[show \| on \| off \| run \| cancel \| model]` | Inspect, confirm or control schedules and set the shared model |
+| `/cron` | `[show \| on \| off \| run \| cancel \| model]` | Inspect and control schedules or set the shared model |
 | `/help` | | Show command help |
 
 Sending plain text while a turn is running steers the active task. Use `/queue` for follow-ups instead: successful turns drain FIFO; cancellation, errors, tool-loop aborts and disconnects pause the queue. `/new`, `/resume`, deletion, provider switching and restart clear it. A running queue blocks idle hibernation; a paused one does not.

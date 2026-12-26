@@ -2,11 +2,20 @@ import { z } from "zod";
 import type { ApprovalRiskReason } from "../policy/permission-policy.js";
 import type { BrainWriteReceiptDraft } from "./brain-receipt.js";
 import { BACKEND_CAPABILITY_MATRIX, type BackendSecurityCapabilities, type CapabilityPolicy, type NormalizedCapabilityPolicy } from "../policy/capability-policy.js";
+import type { CronTools } from "../policy/brain-tools.js";
 import type { AgentBackendKind } from "./kind.js";
 import type { NoticeCode } from "../notice-code.js";
 export { AGENT_BACKENDS, DEFAULT_BACKEND, isAgentBackendKind, type AgentBackendKind } from "./kind.js";
 
-export interface BrainMcpOptions {
+export interface CronDestination { chatId: number; threadId?: number }
+export interface CronToolOptions {
+  cronTools?: CronTools;
+  agentBackend?: AgentBackendKind;
+  allowedIds?: Set<number>;
+  cronEnabled?: boolean;
+  cronDestination?: CronDestination;
+}
+export interface BrainMcpOptions extends CronToolOptions {
   defaultCwd: string;
   stateFile: string;
   allowedCwdRoots: string[];
@@ -14,6 +23,7 @@ export interface BrainMcpOptions {
   historyArchiveEnabled?: boolean;
   knowledgeRoot?: string;
   knowledgeInbox?: string;
+  rgBinary?: string;
   knowledgeSkills?: string[];
   wandaHome?: string;
   sharedContextEnabled?: boolean;
@@ -151,7 +161,7 @@ export function isGuardedApproval(backend: AgentBackendKind | BackendCapabilitie
   try { return capabilitiesFor(backend).approval !== "explicit"; }
   catch { return true; }
 }
-export type BackendErrorKind = "overloaded" | "rate_limited" | "unknown";
+export type BackendErrorKind = "overloaded" | "rate_limited" | "payment_required" | "unknown";
 function errorText(message: string, data?: unknown): string {
   if (data === undefined) return message;
   try { return message + "\n" + JSON.stringify(data); } catch { return message; }
@@ -162,19 +172,26 @@ export function authenticationRequired(text: string): boolean {
 export class BackendRpcError extends Error {
   interrupted = false;
   static from(code: number, message: string, data?: unknown): BackendRpcError {
-    const text = errorText(message, data), kind = backendErrorKind(text);
+    const text = errorText(message, data), kind = backendErrorKind(String(code));
     // Do not retain the remote message or data: either may contain user input or secrets.
     const auth = code === 401 || authenticationRequired(text);
-    return new BackendRpcError(code, kind === "unknown" ? backendErrorKind(String(code)) : kind, auth);
+    return new BackendRpcError(code, kind === "unknown" ? backendErrorKind(text) : kind, auth);
   }
   constructor(readonly code: number, readonly kind: BackendErrorKind = "unknown", readonly authenticationRequired = code === 401) {
     super("Backend RPC failed (" + code + ")"); this.name = "BackendRpcError";
   }
 }
+export function hasPaymentStatus(text: string): boolean {
+  if (/\b(?:http(?:\/\d(?:\.\d)?)?\s+|status(?:[ _-]?code)?"?(?:\s*[:=])?\s*"?)402\b(?![.:]\d)/i.test(text)) return true;
+  // Require status context after a leading 402 to exclude measurements like "402 ms elapsed".
+  return /(?:^|"(?:message|detail)":")\s*402\b(?!:\d)\s*(?:$|\\?"|[{:-]|(?:status|error|payment|quota exceeded|rate limit)\b)/i.test(text);
+}
 export function backendErrorKind(message: string, data?: unknown): BackendErrorKind {
   const text = errorText(message, data);
+  if (hasPaymentStatus(text)) return "payment_required";
   if (/\b503\b|\bUNAVAILABLE\b|no capacity available|overloaded|service unavailable/i.test(text)) return "overloaded";
   if (/\b429\b|\bRESOURCE_EXHAUSTED\b|rate.?limit|quota (?:exceeded|reached)|too many requests/i.test(text)) return "rate_limited";
+  if (/\b(?:payment[\s_-]*required|insufficient[\s_-]*(?:credits?|balance|funds?))\b/i.test(text)) return "payment_required";
   return "unknown";
 }
 export interface AcpCallOptions {
@@ -208,6 +225,8 @@ export interface AccountRateLimits {
 export interface SessionOpenOptions extends AcpCallOptions {
   /** Unattended configuration will replay effort against the selected model, not the startup model. */
   deferEffort?: boolean;
+  cronDestination?: CronDestination;
+  cronTools?: "readonly" | "none";
   requireExisting?: boolean; ephemeral?: boolean; approvalMode?: string; interactive?: boolean; approvedFull?: boolean;
 }
 export type NativeModel = Readonly<{ provider: string; id: string }>;
@@ -250,13 +269,15 @@ export interface AgentBackend {
   ensureConnected(): Promise<void>;
   configureBrain?(options: BrainMcpOptions): void;
   newSession(cwd: string, options?: SessionOpenOptions): Promise<{ sessionId: string; configOptions: AcpConfigOption[] }>;
-  resumeSession(sessionId: string, cwd: string, options?: Pick<SessionOpenOptions, "approvalMode" | "requireExisting">): Promise<{ sessionId: string; configOptions: AcpConfigOption[] }>;
+  resumeSession(sessionId: string, cwd: string, options?: Pick<SessionOpenOptions, "approvalMode" | "requireExisting" | "cronDestination">): Promise<{ sessionId: string; configOptions: AcpConfigOption[] }>;
   closeSession(sessionId: string, options?: AcpCallOptions): Promise<void>;
   listSessions(cwd?: string): Promise<SessionInfo[]>;
   /** Latest native state and menu; select labels need not uniquely identify a model. */
   getModelSnapshot?(sessionId: string): { current?: NativeModel; available: readonly NativeModel[] };
   resolveModelSelection?(sessionId: string, input: ModelSelectionInput): ModelSelection | undefined;
   setConfigOption(sessionId: string, configId: string, value: string, options?: AcpCallOptions): Promise<AcpConfigOption[]>;
+  /** For generated reference context only, never the user's prompt or native commands. */
+  sanitizeInjectedContext?(sessionId: string, text: string, options?: { format?: "text" | "json" }): string;
   prompt(sessionId: string, content: string | PromptContentBlock[], options?: AcpCallOptions): { rpcId: number; promise: Promise<PromptResult> };
   steer?(sessionId: string, content: string | PromptContentBlock[], options?: AcpCallOptions): Promise<SteerResult>;
   compact?(sessionId: string, instructions?: string, options?: AcpCallOptions): Promise<CompactResult>;

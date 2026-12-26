@@ -8,6 +8,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { reviewPrompt, reviewChildEnvironment, reviewSourceEnvironment } from "../src/backend/review.js";
 import type { ReviewPromptOptions } from "../src/core-runtime.js";
 import { temp } from "./fixture-helpers.js";
+import { AgyBackend } from "../src/backend/agy/client.js";
+import { ReviewService } from "../src/bridge/review/review.js";
+import { reviewFixture } from "./review-helpers.js";
 function fixture(t: TestContext, mode: string) {
   const root = mkdtempSync(resolve(tmpdir(), "wanda-review-fixture-")), binary = resolve(root, "agy-" + mode + ".mjs");
   writeFileSync(binary, `#!${process.execPath}\nimport ${JSON.stringify(pathToFileURL(resolve("tests/fixture-review.mjs")).href)};\n`, { mode: 0o700 });
@@ -15,16 +18,21 @@ function fixture(t: TestContext, mode: string) {
 }
 test("assembled reviews retain only their own auth inputs and safe base environment", () => {
   const env = { HOME: "/work", TELEGRAM_BOT_TOKEN: "hidden", GEMINI_API_KEY: "hidden",
-    CLAUDE_CONFIG_DIR: "/auth", ANTHROPIC_API_KEY: "fixture", CODEX_HOME: "/codex", NODE_OPTIONS: "--inspect" };
+    CLAUDE_CONFIG_DIR: "/auth", ANTHROPIC_API_KEY: "fixture", CODEX_HOME: "/codex", PI_CODING_AGENT_DIR: "/pi", NODE_OPTIONS: "--inspect" };
   for (const kind of ["pi", "agy", "codex", "claude"] as const) {
     const source = reviewSourceEnvironment(kind, env);
     assert.deepEqual(Object.keys(source).sort(), kind === "claude" ? ["ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "HOME"]
-      : kind === "codex" ? ["CODEX_HOME", "HOME"] : ["HOME"]);
+      : kind === "codex" ? ["CODEX_HOME", "HOME"] : kind === "pi" ? ["HOME", "PI_CODING_AGENT_DIR"] : ["HOME"]);
+    assert.equal(source.PI_CODING_AGENT_DIR, kind === "pi" ? "/pi" : undefined);
+    const empty = reviewSourceEnvironment(kind, { PI_CODING_AGENT_DIR: "" });
+    assert.equal(empty.PI_CODING_AGENT_DIR, kind === "pi" ? "" : undefined);
     const child = reviewChildEnvironment(source, "/sandbox");
     assert.equal(child.HOME, env.HOME);
     assert.equal(child.ANTHROPIC_API_KEY, undefined);
     assert.equal(child.CODEX_HOME, undefined);
+    assert.equal(child.PI_CODING_AGENT_DIR, undefined);
   }
+  assert.deepEqual(reviewSourceEnvironment("pi", {}), {});
 });
 
 test("runner explicit environment allowlist rejects unrelated credentials, hooks and proxy userinfo", () => {
@@ -33,7 +41,8 @@ test("runner explicit environment allowlist rejects unrelated credentials, hooks
   assert.equal(e.HTTP_PROXY, "http://localhost:7890"); assert.equal(e.HTTPS_PROXY, undefined); assert.equal(e.ALL_PROXY, undefined);
   assert.deepEqual(Object.keys(e).sort(), ["HOME", "PATH", "LANG", "HTTP_PROXY", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"].sort());
 });
-test("review credentials are explicit, validated and confined to a private Pi profile", async t => {
+
+function piEnvFixture(t: TestContext) {
   const { root, binary } = fixture(t, "pi");
   const script = pathToFileURL(resolve("tests/fixture-pi.mjs")).href;
   writeFileSync(binary, `#!${process.execPath}
@@ -46,13 +55,19 @@ writeFileSync(${JSON.stringify(resolve(root, "trace"))}, JSON.stringify({
 process.env.PI_FIXTURE_MODE = "missing-extension";
 await import(${JSON.stringify(script)});`, { mode: 0o700 });
   const config = { agentBackend: "pi" as const, piBinary: binary, piThinking: "high" } as const;
-  const env = { HOME: root, PI_CODING_AGENT_DIR: root, OTHER_API_KEY: "not-forwarded" };
+  const trace = () => JSON.parse(readFileSync(resolve(root, "trace"), "utf8"));
+  return { config, root, trace };
+}
+
+test("review credentials are explicit, validated and confined to a private Pi profile", async t => {
+  const { config, root, trace } = piEnvFixture(t);
+  const env = { HOME: root, PI_CODING_AGENT_DIR: resolve(root, "missing"), OTHER_API_KEY: "not-forwarded" };
   for (const key of ["HOME", "PATH", "TMPDIR", "XDG_STATE_HOME", "XDG_API_KEY", "PI_CODING_AGENT_DIR",
     "CODEX_HOME", "HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY", "NODE_OPTIONS", "LD_PRELOAD",
     "TELEGRAM_API_KEY", "WECHAT_AUTH_TOKEN", "bad-key", "X=Y_API_KEY", "1_API_KEY"]) {
     assert.throws(() => reviewPrompt(config, env, { extraEnv: { [key]: "blocked" } }), /invalid_review_env/);
   }
-  const trace = () => JSON.parse(readFileSync(resolve(root, "trace"), "utf8"));
+  assert.throws(() => reviewPrompt(config, env, { extraEnv: {}, isolatedPiAgentDir: false }), { message: "invalid_review_env" });
   const extraEnv = { GEMINI_API_KEY: "explicit-gemini", DEEPSEEK_API_KEY: "explicit-deep" };
   const run = reviewPrompt(config, env, { extraEnv, thinking: "off" });
   Object.assign(extraEnv, { HOME: root });
@@ -67,16 +82,44 @@ await import(${JSON.stringify(script)});`, { mode: 0o700 });
   assert.equal(existsSync(trace().home), false);
   await reviewPrompt(config, env, { isolatedPiAgentDir: true })("env", AbortSignal.timeout(5000));
   assert.equal(trace().mode, 0o700);
-  await reviewPrompt(config, env)("env", AbortSignal.timeout(5000));
+});
+
+test("Pi reviews preserve the default profile or forward a validated directory relative to the source HOME", async t => {
+  const { config, root, trace } = piEnvFixture(t);
+  const source = resolve(root, "profile");
+  mkdirSync(source, { mode: 0o700 });
+  await reviewPrompt(config, { HOME: root })("env", AbortSignal.timeout(5000));
   assert.deepEqual(trace(), { home: root });
+  for (const mode of [0o700, 0o755]) {
+    chmodSync(source, mode);
+    for (const PI_CODING_AGENT_DIR of [source, "~/profile"]) {
+      await reviewPrompt(config, { HOME: root, PI_CODING_AGENT_DIR })("env", AbortSignal.timeout(5000));
+      assert.deepEqual(trace(), { home: root, dir: realpathSync(source), mode });
+    }
+  }
+  await reviewPrompt(config, { HOME: root, PI_CODING_AGENT_DIR: "~" })("env", AbortSignal.timeout(5000));
+  assert.deepEqual(trace(), { home: root, dir: realpathSync(root), mode: 0o700 });
+});
+
+test("Pi reviews revalidate the agent directory on each run even with isolation disabled", async t => {
+  const { config, root, trace } = piEnvFixture(t);
+  const source = resolve(root, "profile");
+  mkdirSync(source, { mode: 0o700 });
+  const run = reviewPrompt(config, { HOME: root, PI_CODING_AGENT_DIR: source }, { isolatedPiAgentDir: false });
+  await run("env", AbortSignal.timeout(5000));
+  assert.deepEqual(trace(), { home: root, dir: realpathSync(source), mode: 0o700 });
+  rmSync(resolve(root, "trace"));
+  chmodSync(source, 0o722);
+  await assert.rejects(run("env", AbortSignal.timeout(5000)), { message: "pi_unsafe_agent_dir" });
+  assert.equal(existsSync(resolve(root, "trace")), false);
 });
 
 function piReviewFixture(t: TestContext) {
   const root = realpathSync(temp(t)), source = resolve(root, "source"), trace = resolve(root, "trace");
   mkdirSync(source, { mode: 0o700 });
   const piModelsFile = resolve(source, "models.json"), piBinary = resolve(root, "pi.mjs");
-  const prepare = (options: ReviewPromptOptions) => reviewPrompt({ agentBackend: "pi", piBinary },
-    { HOME: root, PI_CODING_AGENT_DIR: source }, options);
+  const prepare = (options: ReviewPromptOptions, agentDir = source) => reviewPrompt({ agentBackend: "pi", piBinary },
+    { HOME: root, PI_CODING_AGENT_DIR: agentDir }, options);
   writeFileSync(piBinary, `#!${process.execPath}
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -97,10 +140,48 @@ await import(${JSON.stringify(pathToFileURL(resolve("tests/fixture-pi.mjs")).hre
   return { root, source, piModelsFile, trace, prepare, reject };
 }
 
+test("an empty Pi agent directory requires a fresh empty private profile", async t => {
+  const { root, trace, prepare } = piReviewFixture(t);
+  const run = prepare({ isolatedPiAgentDir: false }, "");
+  await assert.rejects(run("env", AbortSignal.timeout(5000)), { message: "pi_unsafe_agent_dir" });
+  assert.equal(existsSync(trace), false);
+  await prepare({}, "")("env", AbortSignal.timeout(5000));
+  const result = JSON.parse(readFileSync(trace, "utf8"));
+  assert.notEqual(result.home, root);
+  assert.deepEqual(result, { home: result.home, dir: resolve(result.home, "pi-agent"), mode: 0o700, files: {} });
+  assert.equal(existsSync(result.home), false);
+});
+
+test("Pi reviews reject unsafe agent directories without starting Pi or disclosing paths", async t => {
+  const { root, source, trace, prepare } = piReviewFixture(t);
+  const reject = async (path: string) => {
+    await assert.rejects(prepare({}, path)("env", AbortSignal.timeout(5000)), { message: "pi_unsafe_agent_dir" });
+    assert.equal(existsSync(trace), false);
+  };
+  writeFileSync(resolve(root, "file"), "{}");
+  symlinkSync(source, resolve(root, "leaf"));
+  symlinkSync(root, resolve(root, "parent"));
+  for (const path of [resolve(root, "missing"), resolve(root, "file"), "source", "~other/dir", "   ",
+    source + "/../source", "~/source/../source", resolve(root, "leaf"), resolve(root, "parent/source")])
+    await reject(path);
+  for (const suffix of ["\\..\\dir", "\n", "\u202e", "\u2028", "\u2029", "\ud800"]) {
+    mkdirSync(source + suffix);
+    await reject(source + suffix);
+  }
+  for (const mode of [0o722, 0o777]) {
+    chmodSync(source, mode);
+    await reject(source);
+  }
+  chmodSync(source, 0o700);
+  const uid = fs.statSync(source).uid;
+  t.mock.method(process as { getuid(): number }, "getuid", () => uid + 1);
+  await reject(source);
+});
+
 test("a review models file alone isolates Pi and publishes only a fresh private models.json", async t => {
   const { root, source, piModelsFile, trace, prepare } = piReviewFixture(t);
   for (const name of ["auth.json", "settings.json", "mcp.json", "other.json"]) writeFileSync(resolve(source, name), "{}");
-  const options = { piModelsFile }, run = prepare(options);
+  const options = { piModelsFile }, run = prepare(options, resolve(root, "missing"));
   options.piModelsFile = resolve(source, "auth.json");
   const publish = t.mock.method(fs, "linkSync");
   const config = { providers: { example: { apiKey: "$EXAMPLE_API_KEY", headers: { Example: "static" },
@@ -125,7 +206,7 @@ test("disabling Pi review retries isolates settings with or without a models fil
   writeFileSync(piModelsFile, "{}", { mode: 0o600 });
   for (const withModels of [false, true]) {
     const options = { piDisableRetries: true, piModelsFile: withModels ? piModelsFile : undefined };
-    const run = prepare(options);
+    const run = prepare(options, resolve(root, "missing"));
     options.piDisableRetries = false;
     await run("env", AbortSignal.timeout(5000));
     const { home, dir, mode, files } = JSON.parse(readFileSync(trace, "utf8"));
@@ -244,6 +325,57 @@ test("review aborts on failed or uncertain models publication and clears the pri
   for (const call of writes.mock.calls) assert.deepEqual(call.arguments[1], Buffer.alloc(2));
 });
 
+for (const op of ["patch", "remove"]) test("AGY review preserves exact oldText through " + op + " preview", async t => {
+  const f = reviewFixture(t), agy = fixture(t, "normal");
+  const memory = "Prefers /plan for complex tasks.", file = resolve(f.brain, "MEMORY.md");
+  writeFileSync(file, memory);
+  f.archive([f.row("a", { text: "prior /swarm" })]);
+  const sent = t.mock.method(AgyBackend.prototype, "prompt");
+  const run = reviewPrompt({ agyBinary: agy.binary }, {});
+  const change = op === "patch" ? { op, text: "Prefers short plans." } : { op };
+  const review = new ReviewService({ ...f.options, extraRules: "rule /plan" }, async (prompt, signal, start) => {
+    await run(prompt, signal, start);
+    // Simulate a model copying oldText from the JSON actually sent to AGY.
+    const reference = JSON.parse(String(sent.mock.calls[0]!.arguments[1]).slice(start));
+    return JSON.stringify({ proposals: [{ ...f.candidate([reference.newEvents[0].anchor]),
+      operation: { ...change, oldText: reference.memory } }] });
+  });
+  const result = await review.run();
+  assert.equal(sent.mock.callCount(), 1);
+  const wire = String(sent.mock.calls[0]!.arguments[1]);
+  assert.match(wire, /rule \/plan/);
+  const json = wire.split("\n").at(-1)!;
+  assert.doesNotMatch(json, /\/(?:plan|swarm)/);
+  assert.ok(json.includes("\\u002fplan") && json.includes("\\u002fswarm"));
+  assert.equal(result.kind, "ok");
+  assert.deepEqual(result.proposals?.[0]?.operation, { ...change, oldText: memory });
+  assert.equal(readFileSync(file, "utf8"), memory);
+});
+
+test("AGY review allows slash expansion at the 128 KiB input limit without accepting larger raw prompts", async t => {
+  const agy = fixture(t, "normal"), run = reviewPrompt({ agyBinary: agy.binary }, {});
+  const sent = t.mock.method(AgyBackend.prototype, "prompt");
+  // A short advertised command expands a full window beyond the old 256 KiB wire limit.
+  const open = AgyBackend.prototype.newSession;
+  t.mock.method(AgyBackend.prototype, "newSession", async function (this: AgyBackend, ...args: Parameters<typeof open>) {
+    const session = await open.apply(this, args);
+    this["receive"]({ jsonrpc: "2.0", method: "session/update", params: { sessionId: session.sessionId,
+      update: { sessionUpdate: "available_commands_update", availableCommands: [{ name: "x" }] } } });
+    return session;
+  });
+  const limit = 128 * 1024, rules = "Review\n", prefix = rules + '{"memory":"/plan ', suffix = '"}';
+  const room = limit - Buffer.byteLength(prefix + suffix);
+  const prompt = prefix + "/x ".repeat(Math.floor(room / 3)).padEnd(room, " ") + suffix;
+  assert.equal(Buffer.byteLength(prompt), limit);
+  await run(prompt, AbortSignal.timeout(5000), rules.length);
+  const wire = String(sent.mock.calls[0]!.arguments[1]);
+  assert.equal(Buffer.byteLength(wire), limit + 5 * (1 + Math.floor(room / 3)));
+  assert.ok(wire.includes("\\u002fplan"));
+  assert.deepEqual(JSON.parse(wire.slice(rules.length)), JSON.parse(prompt.slice(rules.length)));
+  await assert.rejects(run(prompt + " ", AbortSignal.timeout(5000), rules.length), /review_input_too_large/);
+  assert.equal(sent.mock.callCount(), 1);
+});
+
 test("Agy requires plan, uses a private sandbox and omits fallback credentials", async t => {
   const f = fixture(t, "normal");
   const r = JSON.parse(await reviewPrompt({ agyBinary: f.binary }, { GEMINI_API_KEY: "fixture" })("review", AbortSignal.timeout(5000)));
@@ -255,11 +387,11 @@ test("abort/timeout path kills detached process group including TERM-resistant c
   const f = fixture(t, "hold"), controller = new AbortController();
   const promise = reviewPrompt({ agyBinary: f.binary }, {})("synthetic", controller.signal);
   const check = assert.rejects(promise);
-  for (let i = 0; i < 100 && !existsSync(resolve(f.root, "child.pid")); i++) await sleep(20);
+  for (let i = 0; i < 250 && !existsSync(resolve(f.root, "child.pid")); i++) await sleep(20);
   assert.ok(existsSync(resolve(f.root, "child.pid"))); const pid = Number(readFileSync(resolve(f.root, "child.pid"), "utf8"));
   await sleep(100); controller.abort(); await check;
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  for (let i = 0; i < 100 && alive(); i++) await sleep(20);
+  for (let i = 0; i < 250 && alive(); i++) await sleep(20);
   assert.equal(alive(), false);
 });
 

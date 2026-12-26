@@ -1,25 +1,19 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, lstatSync, realpathSync, opendirSync, type Dirent, type Stats } from "node:fs";
+import { lstatSync, realpathSync, opendirSync, type Dirent, type Stats } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep, win32 } from "node:path";
 import { z } from "zod";
 import { BinaryFileError, FileReadLimitError, readBoundedFile } from "../../core/safe-fs.js";
 import { validateKnowledgeRoot, validateInboxPrefixChain } from "../../workspace-paths.js";
-import { within } from "../../core/paths.js";
-import { KNOWLEDGE_BASE_EXCLUDED, KNOWLEDGE_TOOL_EXCLUDED } from "./paths.js";
-import { isSensitivePath } from "../../policy/sensitive-paths.js";
+import { isExecutableFile, within } from "../../core/paths.js";
+import { KNOWLEDGE_BASE_EXCLUDED, KNOWLEDGE_TOOL_EXCLUDED, rgBinaryPath } from "./paths.js";
+import { isSensitivePath, SENSITIVE_PATH_GLOBS } from "../../policy/sensitive-paths.js";
 import { isProtectedStatePath, protectedStatePaths } from "../../policy/state-paths.js";
 import { redactHistory } from "../../core/text-redaction.js";
 import type { ParsedLink } from "./markdown-links.js";
 
 export { validateInboxPrefixChain, KNOWLEDGE_BASE_EXCLUDED };
 export const KNOWLEDGE_RG_PATHS = ["/opt/homebrew/bin/rg", "/usr/local/bin/rg", "/usr/bin/rg"] as const;
-export const KNOWLEDGE_SENSITIVE_GLOBS = [
-  ...[".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config/{gh,gcloud,wanda,agy-telegram-bot}", ".wanda/state", ".wanda/bots/*/state", ".wanda/profiles/*/state", ".git/config", ".gemini/config"].flatMap(name => [`!**/${name}`, `!**/${name}/**`]),
-  ...[".env", ".env.*", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".pgpass", "authorized_keys", "known_hosts",
-    "auth.json", "mcp-auth.json", "oauth_creds.json", "application_default_credentials.json", "credentials", "credentials.*", "token.json", "secrets.{json,yml,yaml}",
-    "id_{rsa,ed25519,ecdsa,dsa}*", "*.{pem,key,p12,pfx,jks,kdbx,ppk,crt,cer,der}", "*service{,-,_}account*.json"].map(name => `!**/${name}`),
-  "!**/.gemini/**/{oauth*,auth*}", "!**/.gemini/**/{oauth*,auth*}/**",
-] as const;
+export const KNOWLEDGE_SENSITIVE_GLOBS = SENSITIVE_PATH_GLOBS;
 
 export interface KnowledgeBaseOptions {
   knowledgeRoot?: string;
@@ -81,10 +75,10 @@ export function snippetAt(text: string, position: number, limit: number) {
 
 export function rgExecutable(injected: string | null | undefined): string | undefined {
   if (injected === null) return;
-  for (const path of injected === undefined ? KNOWLEDGE_RG_PATHS : [injected]) {
-    if (!isAbsolute(path)) continue;
-    try { accessSync(path, constants.X_OK); return path; } catch { /* Offline Node fallback. */ }
-  }
+  if (injected !== undefined) return isExecutableFile(injected) ? injected : undefined;
+  const configured = rgBinaryPath(process.env.RG_BINARY);
+  if (configured && isExecutableFile(configured)) return configured;
+  return KNOWLEDGE_RG_PATHS.find(path => isExecutableFile(path));
 }
 
 
@@ -117,11 +111,13 @@ type WalkLimits = {
 };
 /** rg supplies candidates only. Both engines use the same root, budgets and final reader. */
 export function walkVault(ctx: KnowledgeContext, scope: string, limits: WalkLimits, filter?: { anyOf?: readonly string[]; links?: readonly string[] }) {
-  const end = limits.deadline ?? performance.now() + limits.milliseconds, expired = () => performance.now() >= end;
+  const end = limits.deadline ?? performance.now() + limits.milliseconds;
+  let timedOut = false;
+  const expired = () => (timedOut ||= performance.now() >= end);
   const verify = () => ctx.check(scope, true);
   verify();
   const files: string[] = [], dirs: string[] = [], stats = new Map<string, Stats>();
-  let entries = 0, budgetReached = false;
+  let entries = 0, budgetReached = false, walkError = false;
   const binary = limits.visibleOnly || limits.deferRootDirs ? undefined : rgExecutable(ctx.options.rgBinary);
   const rg = (flags: string[], globs = ctx.globs) => {
     if (!binary || expired()) return;
@@ -176,7 +172,7 @@ export function walkVault(ctx: KnowledgeContext, scope: string, limits: WalkLimi
       if (item.isFile()) { inspected++; add(relative(scope, path), depth); }
       else if (item.isDirectory() && !ctx.excludedDirectory(item.name) && !ctx.blocked(path)) {
         dirs.push(relative(ctx.root, path));
-        try { walk(path, depth + 1); } catch { budgetReached = true; }
+        try { walk(path, depth + 1); } catch { budgetReached = true; walkError = true; }
       }
     }
   }
@@ -187,7 +183,7 @@ export function walkVault(ctx: KnowledgeContext, scope: string, limits: WalkLimi
   verify();
   const read = (rel: string, maxBytes: number, remaining = Infinity, head = false) =>
     readNote(ctx, resolve(ctx.root, rel), maxBytes, remaining, head, stats.get(rel));
-  return { engine: names ? "rg" as const : "node" as const, files, dirs, stats, matching, expired, budgetReached, verify, read };
+  return { engine: names ? "rg" as const : "node" as const, files, dirs, stats, matching, expired, budgetReached, walkError, verify, read };
 }
 
 const overBudget = Symbol("overBudget");
@@ -307,7 +303,7 @@ export function probeInbox(ctx: KnowledgeContext, stateFile: string, configuredI
     return { path: cleanRel, absPath: resolve(ctx.root, cleanRel), source: "configured", exists: status === "exists" };
   }
 
-  for (const candidate of ["Notes/Inbox", "Inbox"]) {
+  for (const candidate of ["Inbox", "Notes/Inbox"]) {
     const status = validateInboxPrefixChain(ctx.root, candidate, stateFile);
     if (status === "exists") {
       return { path: candidate, absPath: resolve(ctx.root, candidate), source: "detected", exists: true };

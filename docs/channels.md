@@ -51,6 +51,13 @@ What `wanda/core` provides:
 - Session & backend orchestration: `createSessionClient`, `StateStore`, `SessionManager`, `singleCardOptions`, `turnText` / `rawTurnText`, `encodeChatKey` / `parseChatKey`.
 - Brain assets & file safety: `loadLongTermMemory`, `inspectMemoryHealth`, `listMemoryBackups`, `inspectMemoryBackup`, `queryHistory`, `ReviewService` / `autoReview`, `seedSkillManager`, `knowledgeCapture`, `saveUpload`, `prepareOutboundFile`, `extractOutboundFiles`.
 
+Optional Cron integration:
+
+- `SessionManagerOptions.cronTools` defaults to `"none"`. With Brain MCP enabled, opt in using `cronTools: "readonly"` for `cron_list` or `"full"` to add `cron_upsert` and `cron_delete`. Provide a nonempty `allowedIds: Set<number>` of permitted destinations. For new jobs, supply a trusted `cronDestination: { chatId, threadId? }` if appropriate. Do not derive it from model output or pass channel credentials. `channelInstructions.includeCron` only controls guidance; it grants no access.
+- The shared types are `CronTools`, `CronToolName`, `CronToolOptions` and `CronDestination`. Match `agentBackend` to the runner for correct mode defaults. `cronEnabled` reports whether automatic scheduling is active; it does not grant write access.
+- `wanda/core` exports `CRON_LIST_TOOL`, `CRON_UPSERT_TOOL`, `CRON_DELETE_TOOL` and `runCronTool(options, name, args)`, with `CronHostOptions`, `CronListInput`, `CronUpsertInput`, `CronDeleteInput` and `CronToolResult`. The direct helper uses `allowedRoots` (the session option is `allowedCwdRoots`). It operates on local files, not a live scheduler. Read the file version with `cron_list` and pass it as `expectedVersion` for every write. On `file_changed`, reload and review the change.
+- Hosts calling the helper directly own authorization and confirmation. With `SessionManager`, render the effective job from the approval event and accept only a one-time decision in `default`. Unattended sessions get at most read-only Cron access. Telegram opts in; the Paseo plugin, `acp-proxy` and standalone `wanda mcp` do not. Mounting these tools does not start timers or deliver messages.
+
 What the third-party channel owns:
 
 - Platform transport (receiving/sending messages, formatting, media upload/download).
@@ -58,6 +65,8 @@ What the third-party channel owns:
 - Interactive approval/question rendering and any channel-specific scheduling or delivery retries.
 
 For channel output, use `turnText(turn, true)` during streaming or after an interrupted turn and `turnText(turn)` on completion. Do not forward raw backend data or serialize whole events. As a final safeguard, call `redactSecrets` on the assembled message before splitting, encoding, or sending it, including any channel-added text.
+
+Use `parseAgentOutput(text)` to remove standalone proposal, file and reaction directives outside code fences. On `turn-end`, use `resolveTurnReaction(parsed, turnReactionContext(turn, origin, outcome))` rather than assembling flags manually. Only a normally completed interactive turn without tools, files, proposals, permission denials, cancellation or attempted steering can carry a reaction. Use `text` for the body and `displayText` for a text-only channel. A pure reaction leaves `text` empty. Never use a reaction as a reply to a denied permission request.
 
 Contributing back: keep platform-specific adapters in separate repositories. If extending to another channel (such as Discord, Feishu, or WeChat) uncovers a genuine general-purpose gap in `wanda/core`, open an Issue or PR focused on the headless surface in [`src/core-runtime.ts`](../src/core-runtime.ts).
 
@@ -100,7 +109,7 @@ wanda -p coding acp-proxy --exec codex-acp
 wanda acp-proxy --env-file /absolute/path/to/brain.env --exec /path/to/adapter --stdio
 
 # Direct Node invocation (keep -- before the script so Node 24 does not scan adapter flags)
-node -- /Users/YOUR_USER/.wanda/app/dist/acp-proxy.js --env-file /absolute/path/to/brain.env --exec /path/to/adapter
+node -- /path/to/.wanda/app/dist/acp-proxy.js --env-file /absolute/path/to/brain.env --exec /path/to/adapter
 ```
 
 Key boundaries for `wanda acp-proxy`:

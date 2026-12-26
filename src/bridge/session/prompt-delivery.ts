@@ -10,6 +10,7 @@ import { saveUpload, UPLOAD_FAILED } from "../uploads.js";
 import type { AsyncOutputBuffer } from "./async-output.js";
 import type { FailedInputs } from "./failed-inputs.js";
 import { buildHandoff } from "./handoff.js";
+import { mountedCron } from "./runtime.js";
 import { applySessionInstructions, buildSessionInstructions } from "./instructions.js";
 import type { InteractionCoordinator } from "./interactions.js";
 import type { SessionLifecycle } from "./lifecycle.js";
@@ -118,13 +119,15 @@ export class PromptDelivery {
       this.env.controls.checkGeneration(chatKey, gen);
       if (!r.session || r.state.activeSessionId !== expectedSessionId || !this.host.runtimes.ownsSession(r)) return "expired";
       if (r.tracker.activeTurn) return "busy";
-      this.startPrompt(chatKey, r, prompt, { archiveText, origin: "memory_consolidation" });
+      const prepared = this.env.client().sanitizeInjectedContext?.(expectedSessionId, prompt) ?? prompt;
+      this.startPrompt(chatKey, r, prepared, { archiveText: archiveText ?? prompt, origin: "memory_consolidation" });
       return "started";
     }, "expired");
   }
   private prepare(chatKey: string, r: Runtime, content: string | PromptContentBlock[],
     originalText: string, command: boolean, options?: DeliveryOptions) {
-    const liveSession = r.session!;
+    const liveSession = r.session!, sessionId = r.state.activeSessionId!;
+    const sanitize = (text: string) => this.env.client().sanitizeInjectedContext?.(sessionId, text) ?? text;
     const mode = liveSession.options.find(o => o.id === "mode");
     if (mode && !isApprovalMode(mode.currentValue)) throw new UiError(UiErrorCode.InvalidApprovalMode);
     const handoff = !liveSession.instructionsInFlight && options?.injectInstructions !== false ? r.handoffPending : undefined;
@@ -132,7 +135,7 @@ export class PromptDelivery {
       ...this.host.runtimes.memoryOptions(), historyArchiveEnabled: this.env.config.historyArchiveEnabled,
       now: handoff.reason === "session_rollover" ? new Date(options?.interactiveAt ?? this.env.now()) : undefined,
     }, { chatKey, ...handoff, toProvider: this.host.runtimes.provider(), excludeUserText: options?.excludeHandoffUserText }) : undefined;
-    if (handoffText) content = applySessionInstructions(content, handoffText);
+    if (handoffText) content = applySessionInstructions(content, sanitize(handoffText));
     const inject = this.instructionsEnabled && options?.injectInstructions !== false && r.state.sessionInstructionsPending === true && !liveSession.instructionsInFlight &&
       !(typeof content === "string" && /^\/compact(?:\s|$)/i.test(content));
     // Suppress duplicate deltas while an earlier pipe write is still pending. Only
@@ -142,8 +145,8 @@ export class PromptDelivery {
       !command;
     let nextSkills;
     if (inject) {
-      const { text, customSkipped, sharedUserSkipped, sharedUserTruncated, memorySkipped, memoryTruncated, topicMemorySkipped, skillSnapshot } = buildSessionInstructions({
-        ...this.host.runtimes.memoryOptions(), captureSkillSnapshot: true,
+      const { text, customSkipped, sharedUserSkipped, sharedUserTruncated, memorySkipped, memoryTruncated, topicMemorySkipped, knowledgeIndexSkipped, skillSnapshot } = buildSessionInstructions({
+        ...this.host.runtimes.memoryOptions(), captureSkillSnapshot: true, cronTools: mountedCron(this.env.config),
         indexLocalSkills: indexesLocalSkills(this.env.client().capabilities),
         sessionCwd: r.state.activeSessionCwd ?? r.state.defaultCwd,
         firstUserText: originalText,
@@ -156,13 +159,14 @@ export class PromptDelivery {
       if (memorySkipped) log("memory_skipped");
       if (memoryTruncated) log("memory_truncated");
       if (topicMemorySkipped) log("topic_memory_skipped");
+      if (knowledgeIndexSkipped) log("knowledge_index_skipped");
       nextSkills = skillSnapshot;
-      content = applySessionInstructions(content, text);
+      content = applySessionInstructions(content, sanitize(text));
     } else if (checkSkills) {
       const currentSkills = snapshotBotSkills(this.host.runtimes.memoryOptions());
       const delta = currentSkills && previousSkills ? formatSkillDeltaNotice(previousSkills, currentSkills) : undefined;
       if (!previousSkills || delta) nextSkills = currentSkills;
-      if (delta) content = applySessionInstructions(content, delta);
+      if (delta) content = applySessionInstructions(content, sanitize(delta));
     }
     return { prepared: content, epoch, inject, handoff, nextSkills, previousSkills };
   }
@@ -235,6 +239,7 @@ export class PromptDelivery {
       if (r.tracker.activeTurn !== turn) return;
       // Do not let a late response from a reset/closed turn repopulate usage.
       if (result.usage !== undefined && r.session) r.session.lastTurnUsage = result.usage;
+      if (result.interrupted || result.stopReason !== "end_turn") turn.abnormalStop = true;
       if (result.interrupted) turn.cancelSource ??= "lifecycle";
       r.tracker.settle(rpcId, false, result.stopReason === "cancelled");
     }, error => {
@@ -272,6 +277,8 @@ export class PromptDelivery {
     const sessionId = r.state.activeSessionId!;
     let started: ActiveTurn | undefined;
     this.env.checkedClient(client);
+    // The original turn can settle before the steer acknowledgement reaches this continuation.
+    previous.steerAttempted = true;
     const result = await client.steer(sessionId, content, { onPermissionAbort: () => {
       if (started && r.tracker.activeTurn === started && r.sessionEpoch === epoch) this.permissionAbort(chatKey, r, sessionId);
     } });

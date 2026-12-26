@@ -254,3 +254,31 @@
   - [x] 在共享资料、核心记忆、主题记忆、知识库四层中补齐主题管理。`wanda/core` 导出 `memorySleepTopic`、`memoryWakeTopic` 和 `listDormantTopics`。移动前校验版本，休眠主题在 `memory/.dormant/` 保留原名，不参与自动加载或复盘。MCP 可通过 `memory_list({includeDormant:true})` 和 `memory_read({topic, dormant:true})` 显式列出和读取休眠主题。
   - [x] `memoryMergeTopics` 在同一把锁下校验两个活跃主题的版本，备份非空原文，写入已审核的目标内容后再删除或休眠源主题。两个文件并非原子事务，部分成功时返回恢复所需信息，遇到 `stopRetry` 禁止自动重试。
   - [x] `wanda-fs` 新增可选的 `preWriteSnapshot`。修改符合条件的文件时，先取写锁再取快照锁，将原有 UTF-8 字节及 SHA-256 元数据保存在沙箱不可访问的位置，写入成功后才清理旧快照。写入失败只回滚本次快照，持久化结果不确定时保留快照。默认原文件上限 1 MiB，每个路径保留 10 份，总内容预算 20 MiB，保护各路径最新一份及写入中的快照。
+- [x] 明确 `[Knowledge Index]` 有界采样口径并接入异常跳过日志（v3.0.1，#12）
+  - [x] 在 `walkVault`（`src/bridge/knowledge/fs.ts`：单调锁存 `expired()` 并新增独立 `walkError`，保留 `search`/`health`/`links`/`overview` 原有 `budgetReached` 契约）与 `buildKnowledgeIndexContext`（`src/bridge/knowledge/index-context.ts`）中解耦常规裁剪与异常跳过：深度 > 2、15 条、1.5 KiB、256 文件、1024 目录项上限及非候选不可读文件不再误报 `skipped`，并在返回前补齐尾段超时检测。
+  - [x] 通过 `buildSessionInstructions`（`src/bridge/session/instructions.ts`，`contextOnly` 固定返回 `false`）透传 `knowledgeIndexSkipped`，更新 `[Knowledge Index]` 标题明确有界样本与扫描计数范围；在 `src/logger.ts` 登记无附加细节的封闭事件 `knowledge_index_skipped` 并接入 Telegram（`src/bridge/session/prompt-delivery.ts`）与 ACP（`src/acp-proxy/proxy.ts`）首轮注入，同步双语 `docs/reference*.md` 与回归测试（3,862/3,862 主仓测试全绿）。
+- [x] 修复 Pi 复盘遵循 `PI_CODING_AGENT_DIR` 并统一 Pi 配置目录 `~/` 展开（v3.0.2，#13）
+  - [x] 在 `reviewSourceEnvironment`（`src/backend/review.ts`）中仅为 `pi` 保留 `PI_CODING_AGENT_DIR`（含空串），同时保持 `reviewChildEnvironment` 隔离不变；在 `src/backend/pi/resources.ts` 新增共享路径展开（按 `HOME` 展开 `~`/`~/`）与 `resolvePiReviewAgentDir`（复用逐级祖先软链检查及 macOS 固定系统别名白名单，并校验目标目录存在、非软链、属主一致及无 group/other 写权限，每次运行重新校验并 fail-closed 抛 `pi_unsafe_agent_dir`）。
+  - [x] 将 Pi 复盘中的 `PI_CODING_AGENT_DIR=""` 映射为空的临时配置目录（拒绝与 `isolatedPiAgentDir: false` 冲突），初始化阶段拒绝 `extraEnv` 与 `isolatedPiAgentDir: false` 组合（`invalid_review_env`），保持显式隔离模式优先级；同步让受限 Pi 聊天（`copyPiProviderFiles` / `PiRpcClient`）按 `env.HOME` 展开 `~/`，更新双语 `docs/reference*.md` 与 `docs/permissions*.md` 并补齐单测、`createCore` 与 CLI 集成测试（3,869/3,869 主仓测试全绿）。
+- [x] 统一反应指令协议、纯反应安全归档与 Telegram 原生消息反应（v3.1.0）
+  - [x] 在 `src/bridge/agent-output.ts` 新增精选 15 表情白名单 `DEFAULT_REACTION_EMOJIS`、`normalizeReactionEmoji`、`extractReactionDirectives`、`turnToolCount`、`turnReactionContext` 与 `resolveTurnReaction`，并连同 `parseAgentOutput` 经 `wanda/core`（`src/core-runtime.ts`）正式导出；保持真实正文与纯反应兼容回退分离，严防权限拒绝误判，排除权限拒绝（`hadPermissionDenial`）、异常中止（`abnormalStop`/`cancelSource`）、工具调用、附件、技能提案与异步追加输入（`steerAttempted`），纯反应以规范 Emoji 归档而不改动历史 v2 结构，并在异步、后台、隔离任务与 Cron 中剥离意外反应指令。
+  - [x] 补齐 Telegram 流式预览隐藏（`src/telegram/progress-format.ts`）、单次 2 秒原生 `setMessageReaction` 与占位消息清理/降级（`src/telegram/delivery.ts`、`progress-renderer.ts`、`bot-events.ts`）、入站贴纸关联 Emoji 提取（`src/telegram/inbound.ts`、`bot.ts`）、默认通道说明、双语文档（`docs/channels*.md`、`docs/reference*.md`）与回归测试（3,910/3,910 项测试全绿）。
+- [x] 通用 `payment_required`（HTTP 402）后端错误分类（v3.1.1）
+  - [x] 为 `BackendErrorKind` 新增通用 `"payment_required"` 分类（`src/backend/types.ts`、`src/backend/agy/quirks.ts`、`src/bridge/session/types.ts`），精准识别 HTTP/1.1/2 402、Pi/SDK 行首状态格式及余额不足提示而不保留远端正文或误匹配普通计量数字，并确保 `agy` 显式 402 优先于限流关键词。
+  - [x] 补齐三语 `failedPaymentRequired` 提示（`src/telegram/progress-format.ts`、`src/i18n/messages.ts`），402 不触发自动重放或限流额度查询且保留部分输出与手动重试/切换模型入口，同步双语 `docs/reference*.md` 与完整回归测试（3,925/3,925 项测试全绿）。
+- [x] AGY ACP 加固：无 `window` 模型级用量桶兼容、Swarm 后台任务保护、wire steer 代理归档回退与注入上下文斜杠命令中和（v3.2.0）
+  - [x] 将 `src/backend/agy/usage.ts` 中 `bucketSchema.window` 改为可选并统一脱敏截断清洗，`src/telegram/usage.ts` 按 `window -> name -> id -> notProvided` 顺序回退展示且保留未统计桶与旧格式 Gemini 周限额识别；扩展 `BackgroundTasks`（`src/backend/agy/background-tasks.ts`）为 `swarm(action: "add")` 与 `swarm_wait` 建立单轮异步保护，并将 `mcp`、`call_mcp_tool`、`read_board`、`post_message` 身份写入有界缓存以防止后续无名稀疏帧误建后台保护。
+  - [x] 修复 `AcpProxy`（`src/acp-proxy/proxy.ts`）在并发 wire steer 请求早于前序请求失败/结束时，从有界 `prompts` 自动回退同会话最新活跃归档指针，并在 `session/load` / `session/resume` 成功时结束该会话全部历史遗留请求、失败时保留原状态。
+  - [x] 在 `AgentBackend` 新增可选 `sanitizeInjectedContext`（`src/backend/types.ts`）与线性时间 `PromptCommandRegistry`（`src/backend/agy/prompt-sanitize.ts`，接入 `AgyBackend`、`PromptDelivery`、`IsolatedRunner`、`reviewPrompt` 与 AGY 模式 `AcpProxy`），仅对 Wanda 注入上下文与前缀 `<chat-history-summary>` 中和已知独立斜杠命令（文本用全角 `／`，Review JSON 用 `\u002f` 保证 `patch`/`remove` 的 `oldText` 精确往返），保持用户正文、真实斜杠命令、归档、重试快照与 `--exec` 通用代理原样不变，并在恢复期间暂存有界命令快照（3,963/3,963 项测试全绿）。
+- [x] 开源可移植性与本地安全加固（v3.2.1）
+  - [x] 清理 Skill Manager v8 和 Paseo 示例中的个人路径，AGY 冒烟检查改用版本清单；知识库检索支持 `RG_BINARY`，未指定收件箱时先探测 `Inbox`，再探测 `Notes/Inbox`。
+  - [x] macOS 日志仅读取末尾最多 512 KiB，超过 20 MiB 时由 doctor 只读告警。由统一敏感路径规则生成 `SENSITIVE_PATH_GLOBS`，补齐历史、诊断、显示和捕获检查中的凭证识别与脱敏规则。
+  - [x] 关闭空白 Issue，将安全报告引导至 GitHub 私密通报入口，并通过独立锁文件升级 Paseo 插件开发依赖。
+- [x] 定时任务单次确认与结构化 Cron 工具（v3.3.0）
+  - [x] 新旧任务均以有效的 version 1 `schedules.json` 为准，调度器按 `enabled`（默认 true）执行，移除 `approvedHash` 门禁，不迁移审批记录。下次写入运行态时丢弃旧字段。agy／Pi 默认 `full`，Claude／Codex 默认 `plan`；旧版 `auto` 仍表示全权限。预检脚本独立于 Agent 权限运行。
+  - [x] 调度器、Telegram 控制和 Brain 修改共用 `ScheduleStore`。分离已校验的原始 JSON 与规范化定义，保留无关字段和相对路径，触发规则与预检配置整体替换，合并后完整校验。复用非阻塞 `schedules.json.lock`、文件版本和文件身份校验，首次创建不覆盖已有文件，原子写入仅属主可读写。校验目录范围、链接、大小、投递目标和可执行文件。监听父目录以捕获原子替换，防抖 75 ms；保留到期唤醒和 stat 后备检查（活跃 60 秒、空闲 5 分钟），不引入 IPC。
+  - [x] 分开使用文件 `version`、有效定义 `revision`（含后端和预检命令解析路径）及运行实例 `runId`。复核排队任务的定义，预检结束后启动 Agent 前再次校验。停用、改名或编辑任务后，已运行的 Agent 仍可结束并记账；投递及重试前复核目的地。观察到删除后，即使同 ID 重建，旧运行也不能影响新任务。取消操作绑定实际运行实例。
+  - [x] 精简三语 Telegram `/cron`：查看、启停、试跑、取消及选择统一模型。优先展示取消操作，禁止启动预检无效的任务。控制按钮绑定消息且仅消费一次，旧审批按钮只提示过期。操作后重读状态，短卡原地刷新，长卡单独更新摘要并发送回执，不覆盖提示词分片；编辑失败时补发。
+  - [x] 集中维护零依赖 Brain 工具元数据，新增精简 JSON Schema 和 `wanda/core` 契约。`cron_list` 返回摘要或脱敏后的单条完整定义、文件版本和不含播报的运行态磁盘快照。`cron_upsert` 与 `cron_delete` 要求 `expectedVersion`，共用连续三次失败熔断。新建任务使用可信的默认投递目标。补齐结构化错误、重放风险分类和不记录原始参数的写回执。
+  - [x] 按会话挂载：Telegram 交互会话为 `full`，无人值守最多 `readonly`，无头宿主须显式启用，Paseo、ACP 代理和独立 MCP 默认不挂载。仅传必要配置，不传 Telegram 凭据。Pi 使用无外部依赖的扩展，Claude 走 stdio，Codex 按工具请求审批并严格校验 `tool_params`，agy ACP 仅接受 `allow_once`。`default` 下对实际任务定义确认一次，卡片先脱敏再截断并提示全权限和预检风险。`plan` 拒写；无人值守限制优先于自动放行，Brain 服务端、`wanda-fs` 和可拦截的原生写入均做检查。
+  - [x] 测试覆盖并发文件操作、调度生命周期、过期卡片、真实 stdio MCP、四后端离线协议、提示词预算、依赖边界及 Paseo 兼容性。

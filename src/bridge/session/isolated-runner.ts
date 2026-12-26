@@ -9,16 +9,17 @@ import {
 } from "../../backend/types.js";
 import type { CardStatus } from "../../i18n.js";
 import { log, redactSecrets, redactStreamingSecrets } from "../../logger.js";
+import { cronDestination, mountedCron } from "./runtime.js";
 import { buildSessionInstructions } from "./instructions.js";
 import type { SessionEnvironment, SessionRuntimes } from "./runtime.js";
-import { extractOutboundFiles } from "../agent-output.js";
+import { parseNonInteractiveOutput } from "../agent-output.js";
 import { ToolLoopGuard, toolLoopHint, type ToolLoopAction } from "./tool-loop-guard.js";
 import { MAX_TURN_TEXT_CHARS, replyAfterDenial } from "./turn-tracker.js";
 import type { BackgroundTaskInfo, IsolatedTaskResult } from "./types.js";
 export type { BackgroundTaskInfo, IsolatedTaskResult } from "./types.js";
 
 export interface IsolatedRun {
-  active: boolean; client: AgentBackend; sessionId?: string; chatKey?: string; bgTaskId?: string;
+  active: boolean; cwd: string; client: AgentBackend; sessionId?: string; chatKey?: string; bgTaskId?: string;
   readOnly: boolean; approvalMode: ApprovalMode; modeVerified: boolean;
   guard: ToolLoopGuard; hint(action: ToolLoopAction): void; autoApprovePermissions: boolean;
   text: string; maxOutputChars: number; textTruncated: boolean;
@@ -132,7 +133,7 @@ export class IsolatedRunner {
     const interrupted = new Promise<void>(resolve => { interrupt = resolve; });
     const rpcController = new AbortController();
     const rpcOptions = { signal: rpcController.signal, resetOnTimeout: false };
-    const run: IsolatedRun = { active: true, modeVerified: false, client, chatKey: side?.info.chatKey, bgTaskId: side && !side.readOnly ? side.info.id : undefined,
+    const run: IsolatedRun = { active: true, cwd, modeVerified: false, client, chatKey: side?.info.chatKey, bgTaskId: side && !side.readOnly ? side.info.id : undefined,
       readOnly: side ? side.readOnly : approvalMode === "plan", approvalMode, guard: new ToolLoopGuard(), hint: action => {
       if (probing || !sessionId || !run.active || !caps.steer) return;
 
@@ -186,7 +187,9 @@ export class IsolatedRunner {
         if (this.host.runtimes.cwd(cwd) !== cwd) throw new Error("isolated_cwd_changed");
         await client.ensureConnected(); check();
         if (this.host.runtimes.cwd(cwd) !== cwd) throw new Error("isolated_cwd_changed");
-        const session = await this.env.checkedClient(client).newSession(cwd, { ...rpcOptions, ephemeral: true, ...(side ? { interactive: true } : {}), ...(guarded ? { approvedFull } : {}),
+        const session = await this.env.checkedClient(client).newSession(cwd, { ...rpcOptions, ephemeral: true,
+          ...(side ? { interactive: true, cronDestination: cronDestination(this.env.config, side.info.chatKey) } : {}),
+          ...(!side || side.readOnly ? { cronTools: "readonly" as const } : {}), ...(guarded ? { approvedFull } : {}),
           ...(guarded && effort ? { deferEffort: true } : {}), approvalMode, onLateResult: result => {
           // Cleanup only needs the id; missing/invalid optional metadata must not leak an orphan.
           const parsed = sessionSchema.pick({ sessionId: true }).safeParse(result);
@@ -206,7 +209,7 @@ export class IsolatedRunner {
         if (probing) return;
         const instructions = buildSessionInstructions({
           ...this.host.runtimes.memoryOptions(),
-          sessionCwd: cwd,
+          sessionCwd: cwd, cronTools: mountedCron(this.env.config, !side || side.readOnly),
           indexLocalSkills: indexesLocalSkills(caps),
           contextOnly: side?.readOnly,
           ...(this.env.config.channel ? { channel: this.env.config.channel } : {}),
@@ -220,7 +223,9 @@ export class IsolatedRunner {
         check();
         if (this.host.runtimes.cwd(cwd) !== cwd) throw new Error("isolated_cwd_changed");
         run.modeVerified = true;
-        const result = await this.env.checkedClient(client).prompt(sessionId, instructions + "\n\n" + context + "\n\n" + options.prompt, {
+        const sanitize = (text: string) => client.sanitizeInjectedContext?.(session.sessionId, text) ?? text;
+        const content = sanitize(instructions) + "\n\n" + sanitize(context) + "\n\n" + options.prompt;
+        const result = await this.env.checkedClient(client).prompt(sessionId, content, {
           ...rpcOptions,
           onPermissionDenied: run.bgTaskId && caps.kind === "agy" ? () => {
             if (run.active) deniedAt = run.text.length;
@@ -269,9 +274,11 @@ export class IsolatedRunner {
         text = reply?.text ?? "";
       }
       if (run.textTruncated) text += "\n\n[output truncated]";
-      const extracted = extractOutboundFiles(text);
-      if (!probing && !run.textTruncated && options.heartbeat && status === "ok" && !extracted.requests.length && !extracted.truncated && /^\[\[NO_NOTIFY\]\]$/i.test(extracted.text.trim())) status = "silent";
-      return { status, text, sessionId, cwd, durationMs: Date.now() - started, errorKind, errorCode };
+      const { proposals, outbound, deliveryText } = parseNonInteractiveOutput(text);
+      if (!probing && !run.textTruncated && options.heartbeat && status === "ok" &&
+          !outbound.requests.length && !outbound.truncated && !proposals.proposalIds.length && !proposals.truncated &&
+          /^\[\[NO_NOTIFY\]\]$/i.test(outbound.text.trim())) status = "silent";
+      return { status, text: deliveryText, sessionId, cwd, durationMs: Date.now() - started, errorKind, errorCode };
     })();
     const pending = { client, abort, done }; this.isolatedPending.add(pending);
     void done.finally(() => this.isolatedPending.delete(pending)).catch(() => {});

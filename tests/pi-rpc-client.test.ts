@@ -47,6 +47,23 @@ test("Pi copies only bounded private auth and model files into a disposable rest
   assert.equal(existsSync(profile), false);
 });
 
+test("restricted Pi resolves provider files against the client's HOME", async t => {
+  const home = temp(t), fallback = temp(t);
+  t.mock.method(os, "homedir", () => fallback);
+  for (const PI_CODING_AGENT_DIR of ["~/profile", undefined]) {
+    const source = resolve(home, PI_CODING_AGENT_DIR ? "profile" : ".pi/agent");
+    mkdirSync(source, { recursive: true });
+    const files = ["auth.json", "models.json"];
+    for (const file of files) writeFileSync(resolve(source, file), JSON.stringify({ file }));
+    const h = piSetup(t, { capabilityPolicy: { allowedTools: ["read"] }, env: { HOME: home, PI_CODING_AGENT_DIR } });
+    await h.client.newSession(h.cwd);
+    const profile = h.launches[0]!.env.PI_CODING_AGENT_DIR!;
+    assert.notEqual(profile, source);
+    assert.deepEqual(readdirSync(profile).sort(), files);
+    for (const file of files) assert.equal(readFileSync(resolve(profile, file), "utf8"), JSON.stringify({ file }));
+  }
+});
+
 test("Pi discards a partially copied profile when provider data exceeds the bound", async t => {
   const source = temp(t);
   writeFileSync(resolve(source, "auth.json"), "{}");
@@ -65,8 +82,8 @@ test("Pi ignores linked profile files and never falls back to the home profile f
   linkSync(resolve(profile, "models.json"), resolve(linked, "auth.json"));
   writeFileSync(resolve(profile, "auth.json"), "{}");
   t.mock.method(os, "homedir", () => home);
-  for (const PI_CODING_AGENT_DIR of [undefined, "", linked]) {
-    const h = piSetup(t, { capabilityPolicy: { disableUntrustedExtensions: true }, env: { PI_CODING_AGENT_DIR } });
+  for (const PI_CODING_AGENT_DIR of [undefined, "", linked, "relative", "~/.pi/../.pi/agent"]) {
+    const h = piSetup(t, { capabilityPolicy: { disableUntrustedExtensions: true }, env: { HOME: "", PI_CODING_AGENT_DIR } });
     await h.client.newSession(h.cwd);
     assert.deepEqual(readdirSync(h.launches[0]!.env.PI_CODING_AGENT_DIR!), PI_CODING_AGENT_DIR === undefined ? ["auth.json"] : []);
   }
@@ -335,10 +352,10 @@ test("Pi tool title formatter shows bounded redacted summaries for bash, files, 
   assert.equal(formatPiToolTitle("bash", { command: "curl -H 'Bearer secret123' https://private.invalid/?k=1" }), "bash: curl");
   assert.equal(formatPiToolTitle("bash", { command: "git status" }), "bash: git status");
   assert.equal(formatPiToolTitle("powershell", { command: "echo curl https://example.org" }), "powershell: echo curl [URL hidden]");
-  assert.equal(formatPiToolTitle("read", { path: "/Users/robbin/.wanda/profiles/pepper/workspace/BOT.md" }), "read: workspace/BOT.md");
+  assert.equal(formatPiToolTitle("read", { path: "/Users/alice/.wanda/profiles/pepper/workspace/BOT.md" }), "read: workspace/BOT.md");
   assert.equal(formatPiToolTitle("edit", { file_path: "src/config.ts" }), "edit: src/config.ts");
   assert.equal(formatPiToolTitle("grep", { pattern: "PI_MODEL", path: "src/config.ts" }), "grep: PI_MODEL (src/config.ts)");
-  assert.equal(formatPiToolTitle("ls", { path: "/Users/robbin/.wanda/profiles" }), "ls: .wanda/profiles");
+  assert.equal(formatPiToolTitle("ls", { path: "/Users/alice/.wanda/profiles" }), "ls: .wanda/profiles");
   assert.equal(formatPiToolTitle("mcp__wanda_brain__memory_read", {}), "wanda-brain: memory_read");
   assert.equal(formatPiToolTitle("mcp__wanda_brain__knowledge_search", { query: "budget 2026" }), "wanda-brain: knowledge_search (budget 2026)");
   assert.equal(formatPiToolTitle("mcp__chrome_devtools__take_snapshot", {}), "chrome_devtools: take_snapshot");

@@ -49,7 +49,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/styles.css?v=20261218">
-  <script src="/app.js?v=20261212" defer></script>
+  <script src="/app.js?v=20261225" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -127,15 +127,74 @@
       <div class="container">
         <div class="cl-list">
 
+          <article class="cl-entry" id="v3.3.0">
+            <div class="cl-meta">
+              <div class="cl-ver-row">
+                <a class="cl-ver" href="#v3.3.0"><span class="cl-hash">#</span>v3.3.0</a>
+                <span class="cl-badge cl-badge-latest">Latest</span>
+              </div>
+              <time class="cl-date" datetime="2026-12-23">December 23, 2026</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.3.0" target="_blank" rel="noopener">GitHub Releases ↗</a>
+            </div>
+            <div class="cl-body">
+              <h2>Manage schedules in conversation</h2>
+              <p class="cl-summary">Tell Wanda what to schedule in Telegram, or edit your local file directly.</p>
+              <ul class="cl-highlights">
+                <li><span class="cl-item-title">Confirm once:</span> In default mode, review the job before Wanda creates, changes or deletes it. There’s no second approval. Scheduled agents can’t change schedules.</li>
+                <li><span class="cl-item-title">Before upgrading:</span> Enabled jobs in <code>schedules.json</code> run even if never approved before. Set <code>enabled: false</code> on any you want to keep paused.</li>
+                <li><span class="cl-item-title">Clearer controls:</span> Use <code>/cron</code> to check the next run, enable or disable a job, test it or cancel a run. The card updates or sends a receipt.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="cl-entry" id="v3.2.0">
+            <div class="cl-meta">
+              <div class="cl-ver-row">
+                <a class="cl-ver" href="#v3.2.0"><span class="cl-hash">#</span>v3.2.0 – v3.2.1</a>
+              </div>
+              <time class="cl-date" datetime="2026-12-22">December 22, 2026</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.2.1" target="_blank" rel="noopener">GitHub Releases ↗</a>
+            </div>
+            <div class="cl-body">
+              <h2>AGY ACP Hardening &amp; Safe Context Neutralization</h2>
+              <p class="cl-summary">Upstream Antigravity CLI compatibility and stronger reliability across quota checks, Swarm turns, wire steering, and injected context.</p>
+              <ul class="cl-highlights">
+                <li><span class="cl-item-title">Quota and Swarm support:</span> <code>/usage</code> and Gemini weekly quota checks handle models without a quota window. Active Swarm tasks no longer trigger premature stall recovery.</li>
+                <li><span class="cl-item-title">AGY context and archives:</span> Wanda neutralizes slash commands in injected context without changing your prompts. <code>acp-proxy</code> keeps the right archive active when prompts overlap or sessions resume.</li>
+                <li><span class="cl-item-title">Knowledge search and capture (v3.2.1):</span> Set <code>RG_BINARY</code> to use ripgrep outside standard locations. Without a configured inbox, Wanda checks <code>Inbox</code> before <code>Notes/Inbox</code>.</li>
+                <li><span class="cl-item-title">Log size and privacy (v3.2.1):</span> On macOS, <code>wanda logs</code> reads at most the last 512 KiB, and <code>wanda doctor</code> warns above 20 MiB. Search skips more sensitive files, and Wanda masks more credential formats.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="cl-entry" id="v3.1.0">
+            <div class="cl-meta">
+              <div class="cl-ver-row">
+                <a class="cl-ver" href="#v3.1.0"><span class="cl-hash">#</span>v3.1.0 – v3.1.1</a>
+              </div>
+              <time class="cl-date" datetime="2026-12-21">December 21, 2026</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.1.1" target="_blank" rel="noopener">GitHub Releases ↗</a>
+            </div>
+            <div class="cl-body">
+              <h2>Lightweight Message Reactions &amp; Sticker Support</h2>
+              <p class="cl-summary">Quick acknowledgments can now land as a single Telegram emoji reaction instead of a full reply bubble.</p>
+              <ul class="cl-highlights">
+                <li><span class="cl-item-title">Native Telegram reactions:</span> On casual, completed single-message exchanges, Wanda can react directly to your message with a curated emoji and retire the placeholder bubble instead of sending filler text, with clean text fallback if the reaction fails.</li>
+                <li><span class="cl-item-title">Sticker awareness:</span> Incoming Telegram stickers now pass their associated emoji to the conversation without downloading sticker media, so Wanda can respond to casual sticker banter naturally.</li>
+                <li><span class="cl-item-title">Unified headless reaction API:</span> Exported <code>parseAgentOutput</code>, <code>turnReactionContext</code>, and <code>resolveTurnReaction</code> from <code>wanda/core</code> with safe reaction-only history archiving and strict guards against denied permissions, abnormal stops, tool runs, and mid-turn steering.</li>
+                <li><span class="cl-item-title">Payment-required (HTTP 402) error classification (v3.1.1):</span> Added generic <code>payment_required</code> classification to <code>BackendErrorKind</code> with safe trilingual Telegram notices suggesting a balance check or <code>/model</code> switch, without retaining remote error bodies or triggering automatic replays.</li>
+              </ul>
+            </div>
+          </article>
+
           <article class="cl-entry" id="v3.0.0">
             <div class="cl-meta">
               <div class="cl-ver-row">
-                <a class="cl-ver" href="#v3.0.0"><span class="cl-hash">#</span>v3.0.0</a>
+                <a class="cl-ver" href="#v3.0.0"><span class="cl-hash">#</span>v3.0.0 – v3.0.2</a>
                 <span class="cl-badge">Major</span>
-                <span class="cl-badge cl-badge-latest">Latest</span>
               </div>
-              <time class="cl-date" datetime="2026-12-18">December 18, 2026</time>
-              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.0.0" target="_blank" rel="noopener">GitHub Releases ↗</a>
+              <time class="cl-date" datetime="2026-12-19">December 19, 2026</time>
+              <a class="cl-gh-link" href="https://github.com/robbin/wanda/releases/tag/v3.0.2" target="_blank" rel="noopener">GitHub Releases ↗</a>
             </div>
             <div class="cl-body">
               <h2>Three Languages, Four-Layer Memory &amp; Pre-Write Snapshots</h2>
@@ -144,6 +203,8 @@
                 <li><span class="cl-item-title">Three languages throughout:</span> Choose English, Simplified Chinese, or Traditional Chinese for commands, approvals, notifications, and diagnostics.</li>
                 <li><span class="cl-item-title">Four-layer memory:</span> Put topics to sleep, wake them, or merge two under a single lock. MCP can list and read sleeping topics without waking them.</li>
                 <li><span class="cl-item-title">Safer edits:</span> With two-phase snapshots enabled, <code>wanda-fs</code> saves the original text before writing and prunes older copies only after success.</li>
+                <li><span class="cl-item-title">Clearer <code>[Knowledge Index]</code> scope &amp; skip logs (v3.0.1):</span> Clarified that the first-turn index is a bounded navigation sample with scanned-only directory counts, and logged <code>knowledge_index_skipped</code> on Telegram and ACP only for real read, safety, traversal, or timeout issues (#12).</li>
+                <li><span class="cl-item-title">Bot-scoped Pi review profiles (v3.0.2):</span> Background review, <code>/review</code>, and <code>wanda review run</code> now validate and honor each Pi bot's <code>PI_CODING_AGENT_DIR</code> (including <code>~/</code> paths and explicit empty-string isolation) instead of falling back to <code>~/.pi/agent</code> (#13).</li>
               </ul>
             </div>
           </article>
@@ -522,11 +583,11 @@
         <div class="footer-col">
           <h4>More Projects</h4>
           <ul class="footer-links">
-            <li><a href="https://aitimeline.news/" target="_blank" rel="noopener">AI Timeline</a></li>
-            <li><a href="https://topwriters.me/" target="_blank" rel="noopener">TopWriters</a></li>
-            <li><a href="https://fankaishuo.ai/" target="_blank" rel="noopener">Tutorials</a></li>
-            <li><a href="https://projects.fankai.me/" target="_blank" rel="noopener">Projects</a></li>
-            <li><a href="https://fankai.me/" target="_blank" rel="noopener">Blog</a></li>
+            <li><a href="https://fankaishuo.ai/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">AI Courses</a></li>
+            <li><a href="https://aitimeline.news/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">AI Timeline</a></li>
+            <li><a href="https://topwriters.me/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">TopWriters</a></li>
+            <li><a href="https://projects.fankai.me/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">Projects</a></li>
+            <li><a href="https://fankai.me/?utm_source=wandabot.app&amp;utm_medium=website&amp;utm_content=site_footer" target="_blank" rel="noopener">Blog</a></li>
           </ul>
         </div>
         <div class="footer-col">
